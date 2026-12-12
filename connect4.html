@@ -313,6 +313,11 @@
       <div class="actions">
         <button id="restart" type="button">Play again</button>
         <button id="bot-toggle" type="button">Play vs bot</button>
+        <select id="bot-difficulty" aria-label="Bot difficulty">
+          <option value="easy">Easy bot</option>
+          <option value="medium" selected>Medium bot</option>
+          <option value="hard">Hard bot</option>
+        </select>
       </div>
     </main>
 
@@ -344,6 +349,7 @@
       const statusElement = document.querySelector("#status");
       const restartButton = document.querySelector("#restart");
       const botToggleButton = document.querySelector("#bot-toggle");
+      const botDifficulty = document.querySelector("#bot-difficulty");
       let currentPlayer = "red";
       let botEnabled = false;
       let botTimeout;
@@ -545,13 +551,19 @@
 
       function chooseBotColumn() {
         const columns = availableColumns();
+        if (botDifficulty.value === "easy") {
+          return columns[Math.floor(Math.random() * columns.length)];
+        }
         const orderedColumns = columns.sort((first, second) =>
           Math.abs(first - Math.floor(COLUMNS / 2)) - Math.abs(second - Math.floor(COLUMNS / 2))
         );
 
-        return (
+        const tacticalMove =
           orderedColumns.find((column) => wouldWin(column, "yellow")) ??
-          orderedColumns.find((column) => wouldWin(column, "red")) ??
+          (botDifficulty.value === "medium" ? null : orderedColumns.find((column) => wouldWin(column, "red")));
+        if (tacticalMove !== null && tacticalMove !== undefined) return tacticalMove;
+        if (botDifficulty.value === "medium") return orderedColumns[Math.floor(Math.random() * orderedColumns.length)];
+        return (
           orderedColumns.reduce(
             (bestMove, column) => {
               const row = openRow(column);
@@ -649,7 +661,7 @@
       restartButton.addEventListener("click", restartGame);
       window.addEventListener("game-resume",()=>{if(botEnabled&&currentPlayer==="yellow")startBotTurn();});
       renderBoard();
-          initPauseSystem();
+          window.addEventListener("DOMContentLoaded", initPauseSystem);
     </script>
 
     <button id="pause-toggle" class="pause-toggle" type="button" aria-pressed="false">Pause (P)</button>

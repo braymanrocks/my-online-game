@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orbital Defense | My Online Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; } * { box-sizing: border-box; }
+    body { background: radial-gradient(circle at top, #4a2a76, #121126 72%); color: #fff; margin: 0; min-height: 100vh; padding: 24px; }
+    main { margin: auto; max-width: 820px; text-align: center; } a { color: #f1b8ff; }
+    .panel { background: #21173be8; border: 1px solid #ffffff35; border-radius: 18px; padding: 20px; }
+    button { background: #e4a6ff; border: 0; border-radius: 8px; color: #281337; cursor: pointer; font: inherit; font-weight: bold; padding: 10px 16px; }
+    canvas { background: #100d25; border: 3px solid #a96ed1; border-radius: 10px; display: block; margin: 16px auto; max-width: 100%; }
+    .stats { color: #f1b8ff; font-weight: bold; } #status { color: #dfd1eb; min-height: 1.5em; }
+  </style>
+</head>
+<body><main><a href="index.html">← Back to games</a><h1>Orbital Defense</h1><p>Aim the orbital cannon and shoot energy orbs before they reach the shield.</p>
+  <section class="panel"><button id="start" type="button">Activate defense</button><p class="stats">Score: <span id="score">0</span> · Shield: <span id="shield">100</span>% · Orbs: <span id="orbs">0</span></p>
+    <canvas id="game" width="760" height="430" tabindex="0" aria-label="Orbital Defense. Aim with the mouse and click to fire."></canvas><p id="status" role="status">Press Activate defense to begin.</p>
+  </section></main>
+  <script>
+    const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), scoreEl = document.querySelector("#score"), shieldEl = document.querySelector("#shield"), orbsEl = document.querySelector("#orbs"), statusEl = document.querySelector("#status");
+    let targets = [], shots = [], score = 0, shield = 100, running = false, last = 0, spawn = 0, aim = { x: 380, y: 180 };
+    function reset() { if (running) return; targets = []; shots = []; score = 0; shield = 100; spawn = 0; running = true; last = performance.now(); updateHud(); statusEl.textContent = "Click to fire at the incoming orbs."; canvas.focus(); requestAnimationFrame(loop); }
+    function updateHud() { scoreEl.textContent = score; shieldEl.textContent = shield; orbsEl.textContent = targets.length; }
+    function shoot(x, y) { if (!running) return; const dx = x - 380, dy = y - 385, length = Math.hypot(dx, dy) || 1; shots.push({ x: 380, y: 385, vx: dx / length * 8, vy: dy / length * 8 }); }
+    function spawnTarget() { const x = 35 + Math.random() * 690; targets.push({ x, y: -20, radius: 12 + Math.random() * 9, vy: 1 + Math.random() * 1.4 }); }
+    function end() { running = false; statusEl.textContent = `Defense ended! Final score: ${score}.`; draw(); }
+    function update(dt) { spawn -= dt; if (spawn <= 0) { spawnTarget(); spawn = Math.max(.3, .9 - score / 800); } for (const shot of shots) { shot.x += shot.vx * dt * 60; shot.y += shot.vy * dt * 60; } for (const target of targets) { target.y += target.vy * dt * 60; if (target.y > 360) { target.y = 500; shield -= 10; statusEl.textContent = "Shield damaged!"; if (shield <= 0) { shield = 0; end(); return; } } } for (const shot of shots) for (const target of targets) if (Math.hypot(shot.x - target.x, shot.y - target.y) < target.radius + 8) { shot.x = -100; target.y = 500; score += 10; } shots = shots.filter(shot => shot.x > -20 && shot.x < 780 && shot.y > -20 && shot.y < 450); targets = targets.filter(target => target.y < 450); updateHud(); }
+    function draw() { ctx.fillStyle = "#100d25"; ctx.fillRect(0, 0, 760, 430); ctx.fillStyle = "#3b2661"; for (let x = 20; x < 760; x += 70) { ctx.beginPath(); ctx.arc(x, 90 + (x % 110), 18, 0, Math.PI * 2); ctx.fill(); } ctx.strokeStyle = "#674c90"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(380, 385, 46, Math.PI, 0); ctx.stroke(); ctx.fillStyle = "#e4a6ff"; ctx.beginPath(); ctx.moveTo(380, 385); ctx.lineTo(358, 430); ctx.lineTo(402, 430); ctx.closePath(); ctx.fill(); for (const shot of shots) { ctx.fillStyle = "#fff2a1"; ctx.beginPath(); ctx.arc(shot.x, shot.y, 5, 0, Math.PI * 2); ctx.fill(); } for (const target of targets) { ctx.fillStyle = "#ff6ec7"; ctx.shadowBlur = 18; ctx.shadowColor = "#ff6ec7"; ctx.beginPath(); ctx.arc(target.x, target.y, target.radius, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = "#fff2a1"; ctx.beginPath(); ctx.arc(target.x - 3, target.y - 3, 3, 0, Math.PI * 2); ctx.fill(); } if (running) { ctx.strokeStyle = "#f1b8ff"; ctx.beginPath(); ctx.moveTo(380, 385); ctx.lineTo(aim.x, aim.y); ctx.stroke(); } }
+    function loop(now) { if (!running) return; const dt = Math.min(.04, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+    canvas.addEventListener("mousemove", event => { const rect = canvas.getBoundingClientRect(); aim = { x: (event.clientX - rect.left) * canvas.width / rect.width, y: (event.clientY - rect.top) * canvas.height / rect.height }; });
+    canvas.addEventListener("click", event => { const rect = canvas.getBoundingClientRect(); shoot((event.clientX - rect.left) * canvas.width / rect.width, (event.clientY - rect.top) * canvas.height / rect.height); });
+    document.querySelector("#start").addEventListener("click", reset); targets = []; shots = []; score = 0; shield = 100; draw();
+  </script>
+</body>
+</html>

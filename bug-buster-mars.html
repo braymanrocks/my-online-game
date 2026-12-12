@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bug Buster: Mars Mission | My Online Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { background: radial-gradient(circle at top, #3c256f, #10152d 70%); color: #f8fbff; margin: 0; min-height: 100vh; }
+    main { margin: auto; max-width: 760px; padding: 28px 18px 44px; text-align: center; }
+    a { color: #ffd45a; }
+    h1 { font-size: clamp(2.2rem, 8vw, 4.5rem); margin: 18px 0 8px; }
+    .tagline { color: #d7d9f5; font-size: 1.1rem; line-height: 1.5; }
+    .panel { background: #171d3ee8; border: 1px solid #ffffff2e; border-radius: 20px; padding: 22px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 12px 0 18px; }
+    .stat { background: #ffffff12; border: 1px solid #ffffff24; border-radius: 12px; padding: 10px 18px; }
+    .stat strong { color: #ffd45a; display: block; font-size: 1.5rem; }
+    #bug-field { background: linear-gradient(#263d66, #182544); border: 2px solid #6388cf; border-radius: 16px; height: 360px; overflow: hidden; position: relative; }
+    #bug-field::before { color: #ffffff18; content: "BUG CONTROL LAB"; font-size: clamp(2rem, 10vw, 5rem); font-weight: bold; left: 50%; pointer-events: none; position: absolute; top: 42%; transform: translate(-50%, -50%) rotate(-12deg); white-space: nowrap; }
+    .bug { background: #67e08b; border: 3px solid #173b2c; border-radius: 50%; cursor: crosshair; font-size: 1.8rem; height: 54px; padding: 0; position: absolute; transform: translate(-50%, -50%); transition: transform .12s, opacity .12s; width: 54px; z-index: 1; }
+    .bug:hover { transform: translate(-50%, -50%) scale(1.15); }
+    .bug:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+    .bug.caught { opacity: 0; pointer-events: none; transform: translate(-50%, -50%) scale(1.8) rotate(90deg); }
+    #status { color: #d7d9f5; min-height: 1.5em; }
+    button#start { background: #ffd45a; border: 0; border-radius: 10px; color: #171d3e; cursor: pointer; font: inherit; font-weight: bold; padding: 12px 20px; }
+    button#start:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+    .mission { display: none; }
+    .mission.visible { display: block; }
+    .rocket { font-size: 4rem; margin: 14px auto; transform: translateY(0); }
+    .rocket.launching { animation: launch 2.4s ease-in forwards; }
+    @keyframes launch { to { opacity: 0; transform: translateY(-280px) rotate(8deg); } }
+    .aliens { display: flex; gap: 16px; justify-content: center; margin: 12px 0; }
+    .alien { animation: wave 1s ease-in-out infinite alternate; font-size: 4rem; }
+    .alien:nth-child(2) { animation-delay: .25s; }
+    @keyframes wave { to { transform: translateY(-8px) rotate(6deg); } }
+    .success { color: #8dffbb; font-size: 1.25rem; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="index.html">← Back to games</a>
+    <h1>Bug Buster: Mars Mission</h1>
+    <p class="tagline">Undo 10 bugs in the lab, launch your rocket, and discover who is waiting on Mars!</p>
+    <section class="panel" aria-label="Bug Buster game">
+      <div class="stats">
+        <div class="stat"><strong id="caught">0</strong>Bugs undone</div>
+        <div class="stat"><strong>10</strong>Mission goal</div>
+      </div>
+      <div id="bug-field" aria-label="Bug control lab"></div>
+      <p id="status" role="status">Press Start Mission to find the bugs.</p>
+      <button id="start" type="button">Start Mission</button>
+      <div id="mission" class="mission" aria-live="polite">
+        <div id="rocket" class="rocket" aria-hidden="true">🚀</div>
+        <p id="launch-status">Rocket launch sequence ready!</p>
+        <div class="aliens" aria-label="Friendly aliens" hidden><span class="alien">👽</span><span class="alien">👽</span><span class="alien">👽</span></div>
+        <p id="alien-message" class="success"></p>
+      </div>
+    </section>
+  </main>
+  <script>
+    const field = document.querySelector("#bug-field");
+    const caughtEl = document.querySelector("#caught");
+    const status = document.querySelector("#status");
+    const start = document.querySelector("#start");
+    const mission = document.querySelector("#mission");
+    const rocket = document.querySelector("#rocket");
+    const launchStatus = document.querySelector("#launch-status");
+    const alienGroup = document.querySelector(".aliens");
+    const alienMessage = document.querySelector("#alien-message");
+    let caught = 0;
+
+    function placeBug(bug) {
+      bug.style.left = `${10 + Math.random() * 80}%`;
+      bug.style.top = `${12 + Math.random() * 76}%`;
+    }
+
+    function finishMission() {
+      status.textContent = "All 10 bugs are undone! Preparing for launch...";
+      start.disabled = true;
+      mission.classList.add("visible");
+      launchStatus.textContent = "3... 2... 1... Launching to Mars!";
+      rocket.classList.remove("launching");
+      void rocket.offsetWidth;
+      rocket.classList.add("launching");
+      setTimeout(() => {
+        launchStatus.textContent = "Touchdown on Mars! Scanning the horizon...";
+      }, 2400);
+      setTimeout(() => {
+        alienGroup.hidden = false;
+        alienMessage.textContent = "You discovered friendly aliens! They say: Welcome, Bug Buster!";
+        launchStatus.textContent = "Mission complete!";
+      }, 4200);
+    }
+
+    function startMission() {
+      caught = 0;
+      caughtEl.textContent = caught;
+      status.textContent = "Click every bug before it hides!";
+      start.textContent = "Mission in progress";
+      start.disabled = true;
+      mission.classList.remove("visible");
+      alienGroup.hidden = true;
+      alienMessage.textContent = "";
+      field.innerHTML = "";
+      for (let i = 0; i < 10; i += 1) {
+        const bug = document.createElement("button");
+        bug.className = "bug";
+        bug.type = "button";
+        bug.textContent = "🐞";
+        bug.setAttribute("aria-label", `Undo bug ${i + 1}`);
+        placeBug(bug);
+        bug.addEventListener("click", () => {
+          if (bug.classList.contains("caught")) return;
+          bug.classList.add("caught");
+          caught += 1;
+          caughtEl.textContent = caught;
+          if (caught === 10) finishMission();
+          else status.textContent = `${10 - caught} bugs left in the lab!`;
+        });
+        field.append(bug);
+      }
+    }
+
+    start.addEventListener("click", startMission);
+  </script>
+</body>
+</html>

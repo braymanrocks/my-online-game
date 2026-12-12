@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arrowhold 3D | My Online Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { background: radial-gradient(circle at top, #40597c, #111827 70%); color: #f8fbff; margin: 0; min-height: 100vh; }
+    main { margin: auto; max-width: 1080px; padding: 22px 14px 42px; }
+    a { color: #ffd35a; }
+    h1 { font-size: clamp(2.5rem, 8vw, 5rem); letter-spacing: -.08em; margin: 14px 0 4px; text-align: center; }
+    .tagline { color: #d3deef; margin: 0 auto 18px; text-align: center; }
+    .shell { background: #19263be8; border: 1px solid #ffffff3b; border-radius: 18px; box-shadow: 0 20px 60px #0008; overflow: hidden; }
+    canvas { background: #78b9d5; cursor: crosshair; display: block; height: auto; width: 100%; }
+    .hud { align-items: center; background: #0b1424ed; display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: center; padding: 12px; }
+    .hud strong { color: #ffd35a; }
+    #start { background: #ffd35a; border: 0; border-radius: 9px; color: #17213a; cursor: pointer; font: inherit; font-weight: bold; padding: 10px 18px; }
+    #start:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    #status { color: #d3deef; min-height: 1.5em; text-align: center; }
+    .help { color: #d3deef; line-height: 1.55; margin: 16px auto 0; max-width: 900px; text-align: center; }
+    kbd { background: #0b1424; border: 1px solid #71829c; border-radius: 4px; padding: 2px 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="index.html">← Back to games</a>
+    <h1>Arrowhold 3D</h1>
+    <p class="tagline">Defend the keep from sword soldiers in a first-person archery battle.</p>
+    <section class="shell" aria-label="Arrowhold 3D archery game">
+      <div class="hud">
+        <span>Health: <strong id="health">100</strong></span>
+        <span>Defeated: <strong id="defeated">0</strong>/<strong id="goal">10</strong></span>
+        <span>Score: <strong id="score">0</strong></span>
+        <span>Arrows: <strong id="arrows">40</strong></span>
+        <span>Wave: <strong id="wave">0/3</strong></span>
+        <span>Combo: <strong id="combo">0</strong></span>
+        <label for="goal-select">Defeat:
+          <select id="goal-select"></select>
+        </label>
+        <button id="start" type="button">Start Defense</button>
+      </div>
+      <canvas id="view" width="1000" height="570" aria-label="First-person 3D battlefield"></canvas>
+      <p id="status" role="status">Start the defense, then click the battlefield to look around and fire.</p>
+    </section>
+    <p class="help"><kbd>Arrow Up</kbd><kbd>Arrow Down</kbd> move · <kbd>Arrow Left</kbd><kbd>Arrow Right</kbd> turn · Click the battlefield to capture the mouse and look around · Click or press <kbd>Space</kbd> to shoot · Collect blue A boxes for arrows and green + boxes for health.</p>
+  </main>
+  <script>
+    const canvas = document.querySelector("#view");
+    const ctx = canvas.getContext("2d");
+    const startButton = document.querySelector("#start");
+    const healthLabel = document.querySelector("#health");
+    const defeatedLabel = document.querySelector("#defeated");
+    const goalLabel = document.querySelector("#goal");
+    const scoreLabel = document.querySelector("#score");
+    const arrowsLabel = document.querySelector("#arrows");
+    const goalSelect = document.querySelector("#goal-select");
+    const waveLabel = document.querySelector("#wave");
+    const comboLabel = document.querySelector("#combo");
+    const status = document.querySelector("#status");
+    const keys = new Set();
+    const player = { x: 0, z: 0, yaw: Math.PI / 2, pitch: 0 };
+    const backgroundView = { yaw: 0, pitch: 0 };
+    const enemies = [];
+    const projectiles = [];
+    const explosions = [];
+    const pickups = [];
+    let health = 100;
+    let defeated = 0;
+    let soldierGoal = 10;
+    let score = 0;
+    let arrows = 40;
+    let wave = 0;
+    let combo = 0;
+    let comboTimer = 0;
+    let waveClearTimer = 0;
+    let flash = 0;
+    let running = false;
+    let lastFrame = 0;
+    let animation;
+
+    for (let count = 5; count <= 500; count += 5) {
+      const option = document.createElement("option");
+      option.value = count;
+      option.textContent = `${count} soldiers`;
+      option.selected = count === 10;
+      goalSelect.append(option);
+    }
+
+    function resetEnemies() {
+      enemies.length = 0;
+      const remaining = soldierGoal - defeated;
+      const wavesRemaining = 4 - wave;
+      const count = Math.min(remaining, wave === 3 ? remaining : Math.ceil(remaining / wavesRemaining));
+      for (let i = 0; i < count; i += 1) {
+        const runner = Math.random() < .28;
+        const entrySide = [-1, 0, 1][i % 3];
+        enemies.push({
+          x: 0,
+          z: 33.2,
+          entrySide,
+          type: runner ? "runner" : "guard",
+          speed: runner ? 1.25 : .8,
+          alive: true,
+          attack: 0
+        });
+      }
+      pickups.push(
+        { x: -5 + Math.random() * 10, z: 7 + Math.random() * 8, type: "arrows", active: true },
+        { x: -5 + Math.random() * 10, z: 7 + Math.random() * 8, type: "health", active: true }
+      );
+    }
+
+    function beginWave() {
+      wave += 1;
+      waveClearTimer = 0;
+      pickups.length = 0;
+      resetEnemies();
+      status.textContent = `Wave ${wave}: soldiers incoming.`;
+      waveLabel.textContent = `${wave}/3`;
+      goalLabel.textContent = soldierGoal;
+    }
+
+    function project(x, z) {
+      const dx = x - player.x;
+      const dz = z - player.z;
+      const sin = Math.sin(player.yaw);
+      const cos = Math.cos(player.yaw);
+      const forward = dx * cos + dz * sin;
+      const side = dx * -sin + dz * cos;
+      if (forward <= .2) return null;
+      const scale = canvas.width * .72 / forward;
+      const viewShift = player.pitch * canvas.height * .22;
+      const horizon = canvas.height * .48 + viewShift;
+      const ground = horizon + (canvas.height * .98 - horizon) * (1 - 1 / (forward + 1));
+      return { x: canvas.width / 2 + side * scale, y: canvas.height * .5 + viewShift, ground, forward, scale };
+    }
+
+    function backdropPoint(x, z, height = 0) {
+      const dx = x - player.x;
+      const dz = z - player.z;
+      const sin = Math.sin(backgroundView.yaw);
+      const cos = Math.cos(backgroundView.yaw);
+      const forward = dx * cos + dz * sin;
+      const side = dx * -sin + dz * cos;
+      if (forward <= .5) return null;
+      const focal = canvas.width * .72;
+      const horizon = canvas.height * .48 + backgroundView.pitch * canvas.height * .22;
+      return {
+        x: canvas.width / 2 + side * focal / forward,
+        y: horizon - height * focal / forward,
+        ground: horizon + (canvas.height - horizon) * (1 - 1 / (forward + 1)),
+        forward
+      };
+    }
+
+    function drawBackground() {
+      const viewShift = backgroundView.pitch * canvas.height * .22;
+      const horizon = canvas.height * .48 + viewShift;
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+      sky.addColorStop(0, "#527da9");
+      sky.addColorStop(.58, "#9fc9d3");
+      sky.addColorStop(1, "#e1e8d9");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#526c51";
+      ctx.fillRect(0, horizon, canvas.width, canvas.height - horizon);
+
+      const sun = backdropPoint(-18, 48, 12);
+      if (sun) {
+        ctx.fillStyle = "#ffe6a566";
+        ctx.beginPath();
+        ctx.arc(sun.x, sun.y, 42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const ridge = (z, base, peaks, color) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        let started = false;
+        peaks.forEach(([x, height]) => {
+          const point = backdropPoint(x, z, height);
+          if (!point) return;
+          if (!started) {
+            ctx.moveTo(0, canvas.height);
+            ctx.lineTo(point.x, point.y);
+            started = true;
+          } else {
+            ctx.lineTo(point.x, point.y);
+          }
+        });
+        if (started) {
+          ctx.lineTo(canvas.width, base);
+          ctx.lineTo(canvas.width, canvas.height);
+          ctx.closePath();
+          ctx.fill();
+        }
+      };
+      ridge(75, horizon + 28, [[-42, 8], [-32, 18], [-22, 7], [-10, 22], [2, 9], [15, 19], [28, 6], [42, 17]], "#344d3b");
+      ridge(52, horizon + 44, [[-38, 4], [-25, 13], [-12, 3], [0, 16], [14, 5], [28, 14], [42, 4]], "#526b4a");
+
+      const left = backdropPoint(-4.2, 34);
+      const right = backdropPoint(4.2, 34);
+      const topLeft = backdropPoint(-4.2, 34, 3.2);
+      const topRight = backdropPoint(4.2, 34, 3.2);
+      if (left && right && topLeft && topRight) {
+        const castleY = topLeft.y;
+        const castleBase = left.ground;
+        const castleWidth = right.x - left.x;
+        const stone = ctx.createLinearGradient(left.x, castleY, right.x, castleBase);
+        stone.addColorStop(0, "#aab5b4");
+        stone.addColorStop(.55, "#68777b");
+        stone.addColorStop(1, "#3d4c55");
+        ctx.fillStyle = stone;
+        ctx.fillRect(left.x, castleY, castleWidth, castleBase - castleY);
+        const towerWidth = castleWidth * .25;
+        const towerTop = castleY - castleWidth * .15;
+        ctx.fillStyle = "#52636a";
+        ctx.fillRect(left.x - towerWidth * .22, towerTop, towerWidth, castleBase - towerTop);
+        ctx.fillRect(right.x - towerWidth * .78, towerTop, towerWidth, castleBase - towerTop);
+        ctx.fillStyle = "#2d3942";
+        ctx.fillRect(left.x - towerWidth * .02, towerTop - towerWidth * .3, towerWidth * .34, towerWidth * .3);
+        ctx.fillRect(right.x - towerWidth * .32, towerTop - towerWidth * .3, towerWidth * .34, towerWidth * .3);
+        ctx.fillStyle = "#c8d0cf";
+        for (let x = left.x + castleWidth * .1; x < right.x - castleWidth * .1; x += castleWidth * .16) {
+          ctx.fillRect(x, castleY + castleWidth * .06, castleWidth * .055, castleWidth * .04);
+        }
+      }
+
+      ctx.fillStyle = "#f3f5e8aa";
+      [-18, 0, 19].forEach((x, index) => {
+        const cloud = backdropPoint(x, 58 + index * 6, 9);
+        if (!cloud) return;
+        ctx.beginPath();
+        ctx.ellipse(cloud.x, cloud.y, 52, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(cloud.x + 30, cloud.y + 5, 28, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function drawGround() {
+      const horizon = canvas.height * .48 + backgroundView.pitch * canvas.height * .22;
+      const ground = ctx.createLinearGradient(0, horizon, 0, canvas.height);
+      ground.addColorStop(0, "#607957");
+      ground.addColorStop(1, "#263e2d");
+      ctx.fillStyle = ground;
+      ctx.fillRect(0, horizon, canvas.width, canvas.height - horizon);
+
+      const bands = [8, 12, 17, 24, 34, 48, 68, 94];
+      bands.slice(0, -1).forEach((near, index) => {
+        const far = bands[index + 1];
+        const nearLeft = backdropPoint(-80, near);
+        const nearRight = backdropPoint(80, near);
+        const farLeft = backdropPoint(-80, far);
+        const farRight = backdropPoint(80, far);
+        if (!nearLeft || !nearRight || !farLeft || !farRight) return;
+        ctx.fillStyle = index % 2 ? "#ffffff08" : "#102b1b10";
+        ctx.beginPath();
+        ctx.moveTo(nearLeft.x, nearLeft.ground);
+        ctx.lineTo(nearRight.x, nearRight.ground);
+        ctx.lineTo(farRight.x, farRight.ground);
+        ctx.lineTo(farLeft.x, farLeft.ground);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      ctx.strokeStyle = "#d9e8bc20";
+      ctx.lineWidth = 1;
+      [-28, -14, 0, 14, 28].forEach((x) => {
+        const near = backdropPoint(x, 6);
+        const far = backdropPoint(x, 95);
+        if (!near || !far) return;
+        ctx.beginPath();
+        ctx.moveTo(near.x, near.ground);
+        ctx.lineTo(far.x, far.ground);
+        ctx.stroke();
+      });
+
+    }
+
+    function updateBackgroundView(dt) {
+      const blend = 1 - Math.exp(-dt * 14);
+      backgroundView.yaw += (player.yaw - backgroundView.yaw) * blend;
+      backgroundView.pitch += (player.pitch - backgroundView.pitch) * blend;
+    }
+
+    function drawSoldier(enemy) {
+      const point = project(enemy.x, enemy.z);
+      if (!point || point.forward > 35) return;
+      const size = Math.max(22, Math.min(210, point.scale * .78));
+      const x = point.x;
+      const y = point.y;
+      const bodyColor = enemy.type === "runner" ? "#d0762f" : "#b52f3f";
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "#16202b99";
+      ctx.beginPath();
+      ctx.ellipse(0, size * .9, size * .48, size * .14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#111923";
+      ctx.lineWidth = Math.max(2, size * .05);
+      const armor = ctx.createLinearGradient(-size * .25, 0, size * .25, 0);
+      armor.addColorStop(0, "#55202c");
+      armor.addColorStop(.24, bodyColor);
+      armor.addColorStop(.72, bodyColor);
+      armor.addColorStop(1, "#461d28");
+      ctx.fillStyle = armor;
+      ctx.fillRect(-size * .25, -size * .08, size * .5, size * .68);
+      ctx.strokeRect(-size * .25, -size * .08, size * .5, size * .68);
+      const shoulder = ctx.createLinearGradient(-size * .5, 0, size * .5, 0);
+      shoulder.addColorStop(0, "#3b4b55");
+      shoulder.addColorStop(.5, "#e1e9eb");
+      shoulder.addColorStop(1, "#697984");
+      ctx.fillStyle = shoulder;
+      ctx.beginPath();
+      ctx.ellipse(-size * .28, size * .02, size * .14, size * .12, -.2, 0, Math.PI * 2);
+      ctx.ellipse(size * .28, size * .02, size * .14, size * .12, .2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e7b94f";
+      ctx.fillRect(-size * .25, size * .39, size * .5, size * .08);
+      ctx.fillStyle = "#f16a62";
+      ctx.fillRect(-size * .16, -size * .02, size * .08, size * .44);
+      ctx.fillStyle = "#d29468";
+      ctx.beginPath(); ctx.arc(0, -size * .28, size * .18, 0, Math.PI * 2); ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#9c5e46";
+      ctx.beginPath(); ctx.arc(size * .06, -size * .25, size * .1, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#d4dde2";
+      ctx.fillRect(-size * .23, -size * .47, size * .46, size * .11);
+      ctx.strokeRect(-size * .23, -size * .47, size * .46, size * .11);
+      ctx.fillStyle = "#65747d";
+      ctx.beginPath();
+      ctx.arc(0, -size * .35, size * .2, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#f3f7fa";
+      ctx.fillRect(-size * .15, -size * .44, size * .3, size * .035);
+      ctx.fillStyle = "#d4dde2";
+      ctx.fillRect(-size * .3, size * .52, size * .13, size * .38);
+      ctx.fillRect(size * .17, size * .52, size * .13, size * .38);
+      ctx.fillStyle = "#687681";
+      ctx.fillRect(-size * .3, size * .52, size * .045, size * .38);
+      ctx.fillRect(size * .17, size * .52, size * .045, size * .38);
+      ctx.strokeStyle = "#111923";
+      ctx.lineWidth = Math.max(2, size * .035);
+      ctx.beginPath();
+      ctx.moveTo(-size * .25, size * .16);
+      ctx.lineTo(-size * .48, size * .3);
+      ctx.moveTo(size * .25, size * .16);
+      ctx.lineTo(size * .48, size * .3);
+      ctx.stroke();
+      ctx.strokeStyle = "#f4f7f8";
+      ctx.lineWidth = Math.max(3, size * .07);
+      ctx.beginPath();
+      ctx.moveTo(size * .3, -size * .05);
+      ctx.lineTo(size * .62, -size * .56);
+      ctx.stroke();
+      ctx.strokeStyle = "#f4d28c";
+      ctx.lineWidth = Math.max(2, size * .035);
+      ctx.beginPath();
+      ctx.moveTo(size * .2, -size * .2);
+      ctx.lineTo(size * .42, -size * .2);
+      ctx.stroke();
+      ctx.strokeStyle = "#82909b";
+      ctx.lineWidth = Math.max(1, size * .025);
+      ctx.beginPath();
+      ctx.moveTo(size * .34, -size * .1);
+      ctx.lineTo(size * .58, -size * .49);
+      ctx.stroke();
+      ctx.fillStyle = "#8b5a2e";
+      ctx.fillRect(size * .16, -.01 * size, size * .33, size * .06);
+      ctx.restore();
+    }
+
+    function drawPickup(pickup) {
+      if (!pickup.active) return;
+      const point = project(pickup.x, pickup.z);
+      if (!point || point.forward > 25) return;
+      const size = Math.max(9, Math.min(38, point.scale * .16));
+      ctx.save();
+      ctx.translate(point.x, point.y);
+      ctx.fillStyle = pickup.type === "health" ? "#64d98a" : "#62a9ed";
+      ctx.strokeStyle = "#102033";
+      ctx.lineWidth = Math.max(2, size * .08);
+      ctx.fillRect(-size * .5, -size * .5, size, size);
+      ctx.strokeRect(-size * .5, -size * .5, size, size);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `bold ${Math.max(10, size * .65)}px Arial`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pickup.type === "health" ? "+" : "A", 0, 0);
+      ctx.fillStyle = "#16202b99";
+      ctx.beginPath();
+      ctx.ellipse(0, size * .9, size * .42, size * .12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawProjectiles() {
+      projectiles.forEach((arrow) => {
+        const point = project(arrow.x, arrow.z);
+        if (!point) return;
+        const size = Math.max(3, Math.min(30, point.scale * .1));
+        const startX = point.x - size * 2;
+        const startY = point.y + size * 2;
+        const endX = point.x + size * 2;
+        const endY = point.y - size * 2;
+        ctx.strokeStyle = "#402b1d";
+        ctx.lineWidth = size * 1.8;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        ctx.strokeStyle = "#f4d28c";
+        ctx.lineWidth = size;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = Math.max(1, size * .16);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX + size * .9, startY - size * .9);
+        ctx.stroke();
+        ctx.fillStyle = "#dfe8ee";
+        ctx.beginPath();
+        ctx.moveTo(endX, endY);
+        ctx.lineTo(endX - size * 1.1, endY + size * .3);
+        ctx.lineTo(endX - size * .3, endY + size * 1.1);
+        ctx.closePath();
+        ctx.fill();
+      });
+    }
+
+    function drawExplosions() {
+      explosions.forEach((explosion) => {
+        const point = project(explosion.x, explosion.z);
+        if (!point) return;
+        const progress = 1 - explosion.life / explosion.duration;
+        const size = Math.max(10, Math.min(110, point.scale * (.12 + progress * .22)));
+        const alpha = Math.max(0, explosion.life / explosion.duration);
+        ctx.save();
+        ctx.translate(point.x, point.y - size * .15);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = "#ffb52e";
+        ctx.lineWidth = Math.max(2, size * .07);
+        ctx.beginPath();
+        ctx.arc(0, 0, size, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#fff4a8";
+        ctx.lineWidth = Math.max(3, size * .12);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * .42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#ff6b22";
+        ctx.lineWidth = Math.max(2, size * .05);
+        for (let ray = 0; ray < 8; ray += 1) {
+          const angle = ray * Math.PI / 4 + progress * .8;
+          const inner = size * .65;
+          const outer = size * (1.15 + (ray % 2) * .18);
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+          ctx.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#fff4a8";
+        ctx.beginPath();
+        ctx.arc(0, 0, size * .27, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawPlayerBow() {
+      const center = canvas.width / 2;
+      ctx.strokeStyle = "#452817";
+      ctx.lineWidth = 15;
+      ctx.beginPath();
+      ctx.arc(center + 130, canvas.height - 58, 84, -1.15, 1.15);
+      ctx.stroke();
+      ctx.strokeStyle = "#d8a85f";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(center + 130, canvas.height - 58, 84, -1.15, 1.15);
+      ctx.stroke();
+      ctx.strokeStyle = "#f2c77a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(center + 125, canvas.height - 62, 78, -1.12, .95);
+      ctx.stroke();
+      ctx.fillStyle = "#51301d";
+      ctx.fillRect(center + 121, canvas.height - 82, 18, 48);
+      ctx.fillStyle = "#d8984f";
+      ctx.fillRect(center + 124, canvas.height - 80, 5, 44);
+      ctx.strokeStyle = "#fff1bd";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(center + 130, canvas.height - 142);
+      ctx.lineTo(center + 145, canvas.height - 58);
+      ctx.lineTo(center + 130, canvas.height - 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#f4e3b2";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(center + 130, canvas.height - 142); ctx.lineTo(center + 130, canvas.height - 2); ctx.stroke();
+      ctx.strokeStyle = "#ffffffaa";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(center - 12, canvas.height / 2); ctx.lineTo(center + 12, canvas.height / 2); ctx.moveTo(center, canvas.height / 2 - 12); ctx.lineTo(center, canvas.height / 2 + 12); ctx.stroke();
+    }
+
+    function draw() {
+      drawBackground();
+      drawGround();
+      enemies.filter(enemy => enemy.alive).sort((a, b) => {
+        const pa = project(a.x, a.z); const pb = project(b.x, b.z);
+        return (pb?.forward || 0) - (pa?.forward || 0);
+      }).forEach(drawSoldier);
+      drawExplosions();
+      pickups.forEach(drawPickup);
+      drawProjectiles();
+      drawPlayerBow();
+      if (flash > 0) {
+        ctx.fillStyle = `rgba(255, 242, 170, ${Math.min(.35, flash * 2)})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    function shoot() {
+      if (!running || arrows <= 0) return;
+      arrows -= 1;
+      projectiles.push({
+        x: player.x + Math.cos(player.yaw) * .5,
+        z: player.z + Math.sin(player.yaw) * .5,
+        vx: Math.cos(player.yaw) * 18,
+        vz: Math.sin(player.yaw) * 18,
+        life: 1.4
+      });
+      status.textContent = "Arrow loosed.";
+      if (!arrows) status.textContent = "You are out of arrows. Defeat the remaining soldiers carefully.";
+    }
+
+    function move(dt) {
+      const direction = (keys.has("arrowup") ? 1 : 0) - (keys.has("arrowdown") ? 1 : 0);
+      player.x += Math.cos(player.yaw) * direction * dt * 4;
+      player.z += Math.sin(player.yaw) * direction * dt * 4;
+      player.yaw += ((keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") ? 1 : 0)) * dt * 2.4;
+    }
+
+    function updateProjectiles(dt) {
+      projectiles.forEach(arrow => {
+        arrow.x += arrow.vx * dt;
+        arrow.z += arrow.vz * dt;
+        arrow.life -= dt;
+        enemies.forEach(enemy => {
+          if (!enemy.alive) return;
+          const dx = enemy.x - arrow.x;
+          const dz = enemy.z - arrow.z;
+          if (!arrow.hit && dx * dx + dz * dz < .8) {
+            enemy.alive = false;
+            arrow.hit = true;
+            defeated += 1;
+            combo += 1;
+            comboTimer = 3;
+            score += combo;
+            flash = .18;
+            explosions.push({ x: enemy.x, z: enemy.z, life: .55, duration: .55 });
+            status.textContent = combo > 1 ? `${combo} hit combo! Bonus points!` : "Direct hit! The sword soldier is down.";
+          }
+        });
+      });
+      for (let i = explosions.length - 1; i >= 0; i -= 1) {
+        explosions[i].life -= dt;
+        if (explosions[i].life <= 0) explosions.splice(i, 1);
+      }
+      for (let i = projectiles.length - 1; i >= 0; i -= 1) {
+        if (projectiles[i].life <= 0 || projectiles[i].hit) projectiles.splice(i, 1);
+      }
+    }
+
+    function updatePickups() {
+      pickups.forEach(pickup => {
+        if (!pickup.active) return;
+        const distance = Math.hypot(pickup.x - player.x, pickup.z - player.z);
+        if (distance < 1.1) {
+          pickup.active = false;
+          if (pickup.type === "health") {
+            health = Math.min(100, health + 20);
+            status.textContent = "Health restored by 20.";
+          } else {
+            arrows += 10;
+            status.textContent = "Collected 10 extra arrows.";
+          }
+        }
+      });
+    }
+
+    function updateEnemies(dt) {
+      enemies.forEach(enemy => {
+        if (!enemy.alive) return;
+        const distance = Math.hypot(player.x - enemy.x, player.z - enemy.z);
+        if (enemy.z > player.z + 1.3) {
+          enemy.z -= enemy.speed * dt;
+          enemy.x += (0 - enemy.x) * dt * (enemy.entrySide === 0 ? 1.4 : .55);
+        } else if (distance > 1.3) {
+          enemy.x += (player.x - enemy.x) * dt * 1.4;
+          enemy.z += (player.z + 1.1 - enemy.z) * dt * 1.4;
+        } else {
+          enemy.attack += dt;
+          if (enemy.attack > 1.2) {
+            health = Math.max(0, health - 8);
+            enemy.attack = 0;
+            combo = 0;
+            status.textContent = "A sword soldier struck you! Keep moving.";
+          }
+        }
+      });
+    }
+
+    function endGame(won) {
+      running = false;
+      cancelAnimationFrame(animation);
+      document.exitPointerLock?.();
+      startButton.disabled = false;
+      goalSelect.disabled = false;
+      startButton.textContent = won ? "Play Again" : "Try Again";
+      status.textContent = won ? `Keep defended! You defeated all ${soldierGoal} soldiers.` : "The soldiers overwhelmed you. Restart and keep moving.";
+      waveLabel.textContent = won ? "3/3" : `${wave}/3`;
+      draw();
+    }
+
+    function frame(time) {
+      if (!running) return;
+      const dt = Math.min(.05, (time - lastFrame) / 1000 || 0);
+      lastFrame = time;
+      move(dt);
+      updateBackgroundView(dt);
+      updateProjectiles(dt);
+      updateEnemies(dt);
+      updatePickups();
+      if (health <= 0) { endGame(false); return; }
+      comboTimer = Math.max(0, comboTimer - dt);
+      if (!comboTimer) combo = 0;
+      flash = Math.max(0, flash - dt);
+      if (waveClearTimer > 0) {
+        waveClearTimer -= dt;
+        if (waveClearTimer <= 0) {
+          if (wave >= 3) { endGame(true); return; }
+          beginWave();
+        }
+      } else if (enemies.every(enemy => !enemy.alive)) {
+        waveClearTimer = 2;
+        status.textContent = wave < 3 ? `Wave ${wave} cleared! Next wave incoming...` : "Final wave cleared!";
+      }
+      healthLabel.textContent = health;
+      defeatedLabel.textContent = defeated;
+      scoreLabel.textContent = score;
+      arrowsLabel.textContent = arrows;
+      comboLabel.textContent = combo;
+      draw();
+      animation = requestAnimationFrame(frame);
+    }
+
+    function startGame() {
+      health = 100;
+      soldierGoal = Number(goalSelect.value);
+      defeated = 0;
+      score = 0;
+      arrows = Math.max(40, soldierGoal + 20);
+      wave = 0;
+      combo = 0;
+      comboTimer = 0;
+      waveClearTimer = 0;
+      flash = 0;
+      player.x = 0;
+      player.z = 0;
+      player.yaw = Math.PI / 2;
+      player.pitch = 0;
+      backgroundView.yaw = 0;
+      backgroundView.pitch = 0;
+      projectiles.length = 0;
+      explosions.length = 0;
+      pickups.length = 0;
+      beginWave();
+      running = true;
+      startButton.disabled = true;
+      goalSelect.disabled = true;
+      startButton.textContent = "Defending...";
+      status.textContent = "Soldiers are approaching. Click or press Space to fire.";
+      healthLabel.textContent = health;
+      defeatedLabel.textContent = defeated;
+      goalLabel.textContent = soldierGoal;
+      scoreLabel.textContent = score;
+      arrowsLabel.textContent = arrows;
+      comboLabel.textContent = combo;
+      lastFrame = performance.now();
+      cancelAnimationFrame(animation);
+      animation = requestAnimationFrame(frame);
+    }
+
+    canvas.addEventListener("click", () => {
+      if (!running) return;
+      shoot();
+      if (document.pointerLockElement !== canvas) canvas.requestPointerLock();
+    });
+    document.addEventListener("mousemove", event => {
+      if (running && document.pointerLockElement === canvas) {
+        player.yaw += event.movementX * .003;
+        player.pitch = Math.max(-.75, Math.min(.75, player.pitch - event.movementY * .0025));
+      }
+    });
+    document.addEventListener("keydown", event => {
+      const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+        event.preventDefault();
+        keys.add(key);
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        shoot();
+      }
+    });
+    document.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+    startButton.addEventListener("click", startGame);
+    draw();
+  </script>
+</body>
+</html>

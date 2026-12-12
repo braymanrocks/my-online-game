@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Battleship Board | My Online Game</title>
+<style>
+:root{color-scheme:dark;font-family:Arial,sans-serif}body{background:#132d48;color:#fff;margin:0;min-height:100vh}main{margin:auto;max-width:680px;padding:24px 16px;text-align:center}a{color:#ffd45a}.panel{background:#1c4568;border:1px solid #ffffff35;border-radius:18px;padding:18px}.board{display:grid;gap:3px;grid-template-columns:repeat(6,1fr);margin:18px auto;max-width:420px}.cell{aspect-ratio:1;background:#3687b4;border:0;border-radius:4px;cursor:pointer}.miss{background:#b4d7df}.hit{background:#d85c54}.action{background:#ffd45a;border:0;border-radius:9px;color:#132d48;cursor:pointer;font:inherit;font-weight:bold;padding:10px 16px}#status{color:#d6e8f4;min-height:1.5em}
+</style></head>
+<body><main><a href="index.html">← Back to games</a><h1>Battleship Board</h1><section class="panel"><p id="status">Find the hidden fleet in 12 shots.</p><label>Bot difficulty <select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label><div id="board" class="board"></div><button id="restart" class="action" type="button">New Fleet</button></section></main>
+<script>
+const el=document.querySelector("#board"),status=document.querySelector("#status"),difficulty=document.querySelector("#difficulty");let ships,shots,hits,fired;
+function reset(){ships=new Set();shots=0;hits=0;fired=new Set();const fleetSize=difficulty.value==="Easy"?6:difficulty.value==="Medium"?8:10;while(ships.size<fleetSize)ships.add(Math.floor(Math.random()*36));render();status.textContent=`Find the hidden fleet in 12 shots. Fleet size: ${fleetSize}.`}
+function render(){el.innerHTML="";for(let i=0;i<36;i++){const b=document.createElement("button");b.className=`cell ${fired.has(i)?ships.has(i)?"hit":"miss":""}`;b.type="button";b.disabled=fired.has(i);b.addEventListener("click",()=>fire(i));el.append(b)}}
+function fire(i){if(fired.has(i)||shots>=12)return;fired.add(i);shots++;if(ships.has(i)){hits++;status.textContent=hits===ships.size?"Fleet destroyed!":`Hit! ${ships.size-hits} ship spaces remain.`}else status.textContent=`Miss. ${12-shots} shots remain.`;if(hits===ships.size||shots===12)status.textContent=hits===ships.size?"Fleet destroyed!":"The fleet escaped.";render()}
+document.querySelector("#restart").addEventListener("click",reset);reset();
+</script></body></html>

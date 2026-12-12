@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Starship Shooter | My Online Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; } * { box-sizing: border-box; }
+    body { background: radial-gradient(circle at top, #164d75, #090e24 70%); color: #fff; margin: 0; min-height: 100vh; padding: 24px; }
+    main { margin: auto; max-width: 820px; text-align: center; } a { color: #8fe9ff; }
+    .panel { background: #101b39e8; border: 1px solid #ffffff35; border-radius: 18px; padding: 20px; }
+    button { background: #74e6ff; border: 0; border-radius: 8px; color: #07243d; cursor: pointer; font: inherit; font-weight: bold; padding: 10px 16px; }
+    canvas { background: #070d21; border: 3px solid #4fa6cf; border-radius: 10px; display: block; margin: 16px auto; max-width: 100%; }
+    .stats { color: #8fe9ff; font-weight: bold; } #status { color: #c8dff1; min-height: 1.5em; }
+  </style>
+</head>
+<body><main><a href="index.html">← Back to games</a><h1>Starship Shooter</h1><p>Move your ship, fire energy bolts, and clear the meteor field.</p>
+  <section class="panel"><button id="start" type="button">Launch ship</button><p class="stats">Score: <span id="score">0</span> · Shields: <span id="shields">3</span> · Time: <span id="time">0</span>s</p>
+    <canvas id="game" width="760" height="430" tabindex="0" aria-label="Starship Shooter. Move with arrow keys or A and D. Fire with Space or click."></canvas><p id="status" role="status">Press Launch ship to begin.</p>
+  </section></main>
+  <script>
+    const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), keys = new Set();
+    const scoreEl = document.querySelector("#score"), shieldsEl = document.querySelector("#shields"), timeEl = document.querySelector("#time"), statusEl = document.querySelector("#status");
+    let ship, bolts, meteors, score, shields, running, last, spawnTimer, fireTimer, elapsed;
+    function reset() { if (running) return; ship = { x: 380, y: 370, w: 34, h: 26 }; bolts = []; meteors = []; score = 0; shields = 3; elapsed = 0; spawnTimer = 0; fireTimer = 0; running = true; last = performance.now(); updateHud(); statusEl.textContent = "Clear the field!"; canvas.focus(); requestAnimationFrame(loop); }
+    function updateHud() { scoreEl.textContent = score; shieldsEl.textContent = shields; timeEl.textContent = Math.floor(elapsed); }
+    function fire() { if (!running || fireTimer > 0) return; bolts.push({ x: ship.x, y: ship.y - 16, vy: -10 }); fireTimer = .18; }
+    function spawnMeteor() { const size = 16 + Math.random() * 20; meteors.push({ x: size + Math.random() * (760 - size * 2), y: -size, size, vy: 1.8 + Math.random() * 2.2 + elapsed / 90, vx: (Math.random() - .5) * 1.2 }); }
+    function hit(a, b) { return Math.abs(a.x - b.x) < (a.w || a.size) + (b.w || b.size) && Math.abs(a.y - b.y) < (a.h || a.size) + (b.h || b.size); }
+    function end(message) { running = false; statusEl.textContent = `${message} Final score: ${score}.`; draw(); }
+    function update(dt) { elapsed += dt; const left = keys.has("ArrowLeft") || keys.has("a"), right = keys.has("ArrowRight") || keys.has("d"); if (left) ship.x -= 6 * dt * 60; if (right) ship.x += 6 * dt * 60; ship.x = Math.max(25, Math.min(735, ship.x)); if (keys.has(" ") && fireTimer <= 0) fire(); fireTimer -= dt; spawnTimer -= dt; if (spawnTimer <= 0) { spawnMeteor(); spawnTimer = Math.max(.25, .75 - elapsed / 180); } for (const bolt of bolts) bolt.y += bolt.vy * dt * 60; for (const meteor of meteors) { meteor.x += meteor.vx * dt * 60; meteor.y += meteor.vy * dt * 60; if (hit(ship, meteor)) { meteor.y = 500; shields--; statusEl.textContent = "Shield hit!"; if (shields <= 0) { end("Ship disabled."); return; } } } for (const bolt of bolts) for (const meteor of meteors) if (Math.hypot(bolt.x - meteor.x, bolt.y - meteor.y) < meteor.size + 8) { bolt.y = -50; meteor.y = 500; score += 10; } bolts = bolts.filter(bolt => bolt.y > -20); meteors = meteors.filter(meteor => meteor.y < 480); updateHud(); }
+    function draw() { ctx.fillStyle = "#070d21"; ctx.fillRect(0, 0, 760, 430); ctx.fillStyle = "#fff"; for (let i = 0; i < 80; i++) { const x = (i * 97 + Math.floor(elapsed * (i % 3 + 1) * 8)) % 760, y = (i * 53) % 430; ctx.fillRect(x, y, 2, 2); } ctx.fillStyle = "#55dfff"; for (const bolt of bolts) ctx.fillRect(bolt.x - 2, bolt.y - 12, 4, 14); for (const meteor of meteors) { ctx.fillStyle = "#ad725f"; ctx.beginPath(); ctx.arc(meteor.x, meteor.y, meteor.size, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#e7a27b"; ctx.beginPath(); ctx.arc(meteor.x - meteor.size * .3, meteor.y - meteor.size * .25, meteor.size * .25, 0, Math.PI * 2); ctx.fill(); } ctx.fillStyle = "#6bf0ff"; ctx.beginPath(); ctx.moveTo(ship.x, ship.y - 22); ctx.lineTo(ship.x - 23, ship.y + 18); ctx.lineTo(ship.x, ship.y + 10); ctx.lineTo(ship.x + 23, ship.y + 18); ctx.closePath(); ctx.fill(); }
+    function loop(now) { if (!running) return; const dt = Math.min(.04, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(loop); }
+    document.addEventListener("keydown", event => { const key = event.key.length === 1 ? event.key.toLowerCase() : event.key; if (["ArrowLeft", "ArrowRight", "a", "d", " "].includes(key)) { event.preventDefault(); keys.add(key); } });
+    document.addEventListener("keyup", event => { const key = event.key.length === 1 ? event.key.toLowerCase() : event.key; keys.delete(key); });
+    canvas.addEventListener("click", fire); document.querySelector("#start").addEventListener("click", reset); ship = { x: 380, y: 370, w: 34, h: 26 }; bolts = []; meteors = []; score = 0; shields = 3; elapsed = 0; running = false; draw();
+  </script>
+</body>
+</html>

@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jumping Grove | My Online Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { background: radial-gradient(circle at top, #3c72a0, #101b35 72%); color: #f8fbff; margin: 0; min-height: 100vh; }
+    main { margin: auto; max-width: 900px; padding: 26px 14px 40px; text-align: center; }
+    a { color: #ffe07a; }
+    .panel { background: #132642e8; border: 1px solid #ffffff36; border-radius: 18px; padding: 18px; }
+    button { background: #ffd447; border: 0; border-radius: 8px; color: #17223b; cursor: pointer; font: inherit; font-weight: bold; padding: 10px 16px; }
+    button:focus-visible, canvas:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    canvas { background: #8ed8ef; border: 3px solid #5b86bd; border-radius: 10px; display: block; margin: 16px auto; max-width: 100%; }
+    #status { color: #d7e5f7; min-height: 1.5em; }
+    .help { color: #bcd0ea; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="index.html">← Back to games</a>
+    <h1>Jumping Grove</h1>
+    <p>Run, jump over police, collect gems, and reach the sun gate.</p>
+    <section class="panel" aria-label="Jumping Grove platform game">
+      <button id="restart" type="button">Start adventure</button>
+      <label for="level-select"> Choose level:
+        <select id="level-select" aria-label="Choose an unlocked level"></select>
+      </label>
+      <p><strong>Level: <span id="level">1</span>/10 · Gems: <span id="gems">0</span> · Lives: <span id="lives">3</span> · Distance: <span id="distance">0</span>% · Dash: <span id="dash">Ready</span></strong></p>
+      <canvas id="game" width="800" height="450" tabindex="0" role="application" aria-label="Jumping Grove. Play as a bandit, avoid police, use Arrow keys or A and D to move, and Space or Up Arrow to jump."></canvas>
+      <p class="help">Move with A/D or Arrow keys. Jump with W, Up Arrow, or Space. Press Shift in midair to dash.</p>
+      <p id="status" role="status">Press Start adventure to begin.</p>
+    </section>
+  </main>
+  <script>
+    const canvas = document.querySelector("#game");
+    const ctx = canvas.getContext("2d");
+    const gemsEl = document.querySelector("#gems");
+    const livesEl = document.querySelector("#lives");
+    const distanceEl = document.querySelector("#distance");
+    const levelEl = document.querySelector("#level");
+    const dashEl = document.querySelector("#dash");
+    const levelSelect = document.querySelector("#level-select");
+    const statusEl = document.querySelector("#status");
+    const keys = new Set();
+    const unlockedStorageKey = "jumping-grove-unlocked-level";
+    let player, camera, gems, lives, level, levelStartGems, currentWorldWidth, running, won, levelComplete, lastTime, transitionTimer, animation, platforms, enemies, chaser, pickups, goal, explosions = [];
+
+    function clearKeys() {
+      keys.clear();
+      if (player) {
+        player.jumpHeld = false;
+        player.dashHeld = false;
+      }
+    }
+
+    function getUnlockedLevel() {
+      return Math.max(1, Math.min(10, Number(localStorage.getItem(unlockedStorageKey)) || 1));
+    }
+
+    function updateLevelSelect() {
+      const unlockedLevel = getUnlockedLevel();
+      levelSelect.replaceChildren();
+      for (let optionLevel = 1; optionLevel <= 10; optionLevel++) {
+        const option = document.createElement("option");
+        option.value = optionLevel;
+        option.textContent = `Level ${optionLevel}${optionLevel > unlockedLevel ? " (locked)" : ""}`;
+        option.disabled = optionLevel > unlockedLevel;
+        levelSelect.append(option);
+      }
+      levelSelect.value = String(Math.min(level, unlockedLevel));
+    }
+
+    function unlockLevel(nextLevel) {
+      if (nextLevel > getUnlockedLevel()) localStorage.setItem(unlockedStorageKey, String(Math.min(10, nextLevel)));
+      updateLevelSelect();
+    }
+
+    function makeWorld() {
+      const gap = 38 + level * 8;
+      const baseWidth = Math.max(260, 420 - level * 12);
+      currentWorldWidth = 2500 + level * 230;
+      platforms = [];
+      let x = 0;
+      let index = 0;
+      while (x < currentWorldWidth - 180) {
+        const width = baseWidth + (index * 37 % 100);
+        const y = index === 0 ? 390 : 300 + ((index + level) % 4) * 30;
+        platforms.push({ x, y, w: width, h: 450 - y, crumble: false });
+        if (level >= 2 && index % 2 === 1) {
+          platforms.push({ x: x + width * 0.42, y: y - 78, w: 130 + level * 3, h: 22, crumble: index % 4 === 1, standTime: 0, playerStanding: false, fallen: false, fallOffset: 0 });
+        }
+        x += width + gap + (index * 17 % 36);
+        index++;
+      }
+      const mainPlatforms = platforms.filter(platform => platform.h > 40);
+      enemies = mainPlatforms.slice(1, level + 3).map((platform, enemyIndex) => ({
+        x: platform.x + platform.w * (0.35 + (enemyIndex % 3) * 0.17), y: platform.y - 36, w: 34, h: 36,
+        min: platform.x + 25, max: platform.x + platform.w - 45, dir: enemyIndex % 2 ? -1 : 1, alive: true,
+        speed: 0.8 + level * 0.12
+      }));
+      chaser = { x: 8, y: 354, w: 36, h: 38, speed: 2.15 + level * 0.12, alive: true, started: false };
+      pickups = mainPlatforms.map((platform, platformIndex) => ({
+        x: platform.x + platform.w * 0.5, y: platform.y - 32 - (platformIndex % 2) * 30, collected: false
+      }));
+      const finalPlatform = mainPlatforms[mainPlatforms.length - 1];
+      currentWorldWidth = finalPlatform.x + finalPlatform.w + 100;
+      goal = { x: finalPlatform.x + finalPlatform.w - 58, y: finalPlatform.y - 140, w: 34, h: 140 };
+    }
+
+    function reset() {
+      clearTimeout(transitionTimer);
+      clearKeys();
+      level = Number(levelSelect.value) || 1; gems = 0; lives = 3;
+      startLevel();
+    }
+
+    function startLevel() {
+      cancelAnimationFrame(animation);
+      clearKeys();
+      makeWorld();
+      explosions = [];
+      levelStartGems = gems;
+      updateLevelSelect();
+      player = { x: 70, y: 320, w: 30, h: 54, vx: 0, vy: 0, grounded: false, jumpHeld: false, dashHeld: false, invulnerable: 0, dashAvailable: true, checkpointX: 70, checkpointY: 336 };
+      camera = 0; running = true; won = false; levelComplete = false;
+      lastTime = performance.now(); updateHud(); statusEl.textContent = `Level ${level}: reach the sun gate!`;
+      canvas.focus(); animation = requestAnimationFrame(loop);
+    }
+
+    function updateHud() {
+      levelEl.textContent = level; gemsEl.textContent = gems; livesEl.textContent = lives;
+      dashEl.textContent = player.dashAvailable ? "Ready" : "Spent";
+      distanceEl.textContent = Math.min(100, Math.round((player.x / goal.x) * 100));
+    }
+
+    function overlaps(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function respawn(lostLives = 1) {
+      clearKeys();
+      lives -= lostLives;
+      if (lives <= 0) {
+        gems = levelStartGems; lives = 3; running = false; levelComplete = false;
+        statusEl.textContent = `Out of lives! Restarting level ${level}...`;
+        transitionTimer = setTimeout(startLevel, 900); draw(); return;
+      }
+      player.x = player.checkpointX; player.y = player.checkpointY; player.vx = 0; player.vy = 0; player.grounded = true; player.invulnerable = 100; player.dashAvailable = true;
+      statusEl.textContent = lostLives === 2 ? "The pursuing police caught you! You lost 2 lives." : "You lost a life and returned to solid ground."; updateHud();
+    }
+
+    function update(dt) {
+      const left = keys.has("ArrowLeft") || keys.has("a");
+      const right = keys.has("ArrowRight") || keys.has("d");
+      const jump = keys.has("ArrowUp") || keys.has("w") || keys.has(" ");
+      const dash = keys.has("Shift");
+      if (left) player.vx -= 0.65 * dt;
+      if (right) player.vx += 0.65 * dt;
+      if (!left && !right) player.vx *= Math.pow(0.78, dt);
+      player.vx = Math.max(-5.3, Math.min(5.3, player.vx));
+      if (jump && player.grounded && !player.jumpHeld) { player.vy = -13; player.grounded = false; }
+      if (dash && !player.dashHeld && !player.grounded && player.dashAvailable) {
+        const direction = right ? 1 : left ? -1 : player.vx < 0 ? -1 : 1;
+        player.vx = direction * 12; player.vy = -2; player.dashAvailable = false; player.invulnerable = 24;
+        explosions.push({ x: player.x + player.w / 2, y: player.y + player.h / 2, life: 20 });
+        statusEl.textContent = "Leaf dash!";
+      }
+      player.jumpHeld = jump;
+      player.dashHeld = dash;
+      const previousBottom = player.y + player.h;
+      player.vy += 0.7 * dt; player.vy = Math.min(15, player.vy); player.x += player.vx * dt; player.y += player.vy * dt;
+      player.x = Math.max(0, Math.min(currentWorldWidth - player.w, player.x));
+      player.grounded = false;
+      platforms.forEach(platform => {
+        if (platform.crumble) platform.playerStanding = false;
+      });
+      for (const platform of platforms) {
+        if (platform.fallen) continue;
+        const platformY = platform.y + (platform.fallOffset || 0);
+        if (player.vy >= 0 && player.x + player.w > platform.x && player.x < platform.x + platform.w &&
+          previousBottom <= platformY && player.y + player.h >= platformY) {
+          player.y = platformY - player.h; player.vy = 0; player.grounded = true;
+          if (platform.crumble) platform.playerStanding = true;
+          if (!platform.crumble) {
+            player.checkpointX = Math.max(platform.x, Math.min(platform.x + platform.w - player.w, platform.x + (platform.w - player.w) / 2));
+            player.checkpointY = platform.y - player.h;
+          }
+          player.dashAvailable = true;
+        }
+      }
+      platforms.forEach(platform => {
+        if (!platform.crumble || platform.fallen) return;
+        if (platform.playerStanding) {
+          platform.standTime += dt;
+          if (platform.standTime >= 40) platform.fallen = true;
+        } else {
+          platform.standTime = 0;
+        }
+      });
+      platforms.forEach(platform => {
+        if (platform.fallen) platform.fallOffset = Math.min(220, (platform.fallOffset || 0) + 8 * dt);
+      });
+      if (player.y > canvas.height + 35) { respawn(); return; }
+      explosions = explosions.filter(explosion => {
+        explosion.life -= dt;
+        return explosion.life > 0;
+      });
+      if (!chaser.started && Math.abs(player.x - 70) > 1) chaser.started = true;
+      if (chaser.alive && chaser.started) {
+        const chaseDirection = Math.sign(player.x - chaser.x);
+        chaser.x += chaseDirection * chaser.speed * dt;
+        chaser.y += (player.y + player.h - chaser.h - chaser.y) * Math.min(1, dt * 2.5);
+        if (overlaps(player, chaser)) {
+          if (player.vy > 1 && player.y + player.h - chaser.y < 18) {
+            player.vy = -8;
+            statusEl.textContent = "You bounced off the pursuing police!";
+          } else if (player.invulnerable <= 0) {
+            respawn(2);
+            return;
+          }
+        }
+      }
+      for (const enemy of enemies) {
+        if (!enemy.alive) continue;
+        enemy.x += enemy.dir * enemy.speed * dt;
+        if (enemy.x < enemy.min || enemy.x > enemy.max) enemy.dir *= -1;
+        if (overlaps(player, enemy)) {
+          if (player.vy > 1 && player.y + player.h - enemy.y < 22) {
+            enemy.alive = false; player.vy = -8; gems += 2;
+            explosions.push({ x: enemy.x + enemy.w / 2, y: enemy.y + enemy.h / 2, life: 28 });
+            statusEl.textContent = "Nice stomp!";
+          } else if (player.invulnerable <= 0) { respawn(); return; }
+        }
+      }
+      for (const pickup of pickups) {
+        if (!pickup.collected && Math.hypot(player.x + player.w / 2 - pickup.x, player.y + player.h / 2 - pickup.y) < 30) {
+          pickup.collected = true; gems++; statusEl.textContent = "Gem collected!";
+        }
+      }
+      if (player.invulnerable > 0) player.invulnerable -= dt;
+      if (overlaps(player, goal)) {
+        const allGemsCollected = pickups.every(pickup => pickup.collected);
+        if (!allGemsCollected) {
+          player.x = Math.max(0, goal.x - player.w - 8);
+          player.vx = -7;
+          player.vy = -8;
+          player.grounded = false;
+          statusEl.textContent = "The sun gate bounced you back. Collect every gem first!";
+        } else {
+          running = false; levelComplete = true;
+          if (level === 10) {
+            won = true; statusEl.textContent = `You cleared all 10 levels with ${gems} gems!`;
+          } else {
+            unlockLevel(level + 1);
+            statusEl.textContent = `Level ${level} complete! Loading level ${level + 1}...`;
+            transitionTimer = setTimeout(() => { level++; startLevel(); }, 1200);
+          }
+        }
+      }
+      camera += (player.x - 250 - camera) * 0.1; camera = Math.max(0, Math.min(currentWorldWidth - canvas.width, camera));
+      updateHud();
+    }
+
+    function drawBackground() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, 450);
+      gradient.addColorStop(0, "#83d5ef"); gradient.addColorStop(1, "#e5f4c7");
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, 800, 450);
+      ctx.fillStyle = "#fff2a5"; ctx.beginPath(); ctx.arc(680, 82, 45, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#7bbf91";
+      for (let x = -200 - (camera * 0.18 % 260); x < 1000; x += 260) { ctx.beginPath(); ctx.arc(x, 355, 170, Math.PI, 0); ctx.fill(); }
+      ctx.fillStyle = "#5ba578";
+      for (let x = -100 - (camera * 0.35 % 180); x < 1000; x += 180) { ctx.beginPath(); ctx.arc(x, 410, 120, Math.PI, 0); ctx.fill(); }
+    }
+
+    function draw() {
+      drawBackground(); ctx.save(); ctx.translate(-camera, 0);
+      for (const platform of platforms) {
+        const platformY = platform.y + (platform.fallOffset || 0);
+        if (platform.crumble) {
+          ctx.fillStyle = "#68717a"; ctx.fillRect(platform.x, platformY, platform.w, platform.h);
+          ctx.fillStyle = "#aab1b3"; ctx.fillRect(platform.x, platformY, platform.w, 8);
+          ctx.strokeStyle = "#3e474f"; ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(platform.x + platform.w * .22, platformY + 2);
+          ctx.lineTo(platform.x + platform.w * .35, platformY + platform.h - 2);
+          ctx.moveTo(platform.x + platform.w * .65, platformY + 1);
+          ctx.lineTo(platform.x + platform.w * .55, platformY + platform.h - 1);
+          ctx.stroke();
+          if (!platform.fallen && platform.standTime > 0) {
+            ctx.fillStyle = "#fff4b0";
+            ctx.font = "bold 14px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText(`${Math.max(0, 40 - platform.standTime).toFixed(1)}s`, platform.x + platform.w / 2, platformY - 10);
+            ctx.textAlign = "start";
+          }
+        } else {
+          ctx.fillStyle = "#6d4430"; ctx.fillRect(platform.x, platformY, platform.w, platform.h);
+          ctx.fillStyle = "#48ad62"; ctx.fillRect(platform.x, platformY, platform.w, 12);
+          ctx.fillStyle = "#7bd36d"; for (let x = platform.x + 8; x < platform.x + platform.w; x += 28) ctx.fillRect(x, platformY - 4, 12, 5);
+        }
+      }
+      for (const pickup of pickups) if (!pickup.collected) {
+        ctx.save(); ctx.translate(pickup.x, pickup.y); ctx.rotate(Math.PI / 4); ctx.fillStyle = "#ffda45"; ctx.fillRect(-8, -8, 16, 16); ctx.fillStyle = "#fff3a1"; ctx.fillRect(-3, -7, 4, 9); ctx.restore();
+      }
+      for (const enemy of enemies) if (enemy.alive) {
+        ctx.fillStyle = "#244b82"; ctx.beginPath(); ctx.roundRect(enemy.x, enemy.y, enemy.w, enemy.h, 8); ctx.fill();
+        ctx.fillStyle = "#dcecff"; ctx.fillRect(enemy.x + 7, enemy.y + 11, 6, 6); ctx.fillRect(enemy.x + 21, enemy.y + 11, 6, 6);
+        ctx.fillStyle = "#e7b936"; ctx.fillRect(enemy.x + 13, enemy.y + 20, 8, 7);
+        ctx.fillStyle = "#152b50"; ctx.fillRect(enemy.x + 5, enemy.y - 5, 24, 8); ctx.fillRect(enemy.x + 9, enemy.y - 9, 16, 5);
+        ctx.fillStyle = "#172b4d"; ctx.fillRect(enemy.x + 6, enemy.y + 29, 22, 7);
+      }
+      if (chaser?.alive) {
+        ctx.fillStyle = "#173c72"; ctx.beginPath(); ctx.roundRect(chaser.x, chaser.y, chaser.w, chaser.h, 8); ctx.fill();
+        ctx.fillStyle = Math.floor(chaser.x / 8) % 2 ? "#f04b5f" : "#62b8ff";
+        ctx.fillRect(chaser.x + 5, chaser.y - 6, 11, 6);
+        ctx.fillStyle = Math.floor(chaser.x / 8) % 2 ? "#62b8ff" : "#f04b5f";
+        ctx.fillRect(chaser.x + 20, chaser.y - 6, 11, 6);
+        ctx.fillStyle = "#dcecff"; ctx.fillRect(chaser.x + 7, chaser.y + 12, 6, 6); ctx.fillRect(chaser.x + 23, chaser.y + 12, 6, 6);
+        ctx.fillStyle = "#e7b936"; ctx.fillRect(chaser.x + 14, chaser.y + 21, 8, 7);
+        ctx.fillStyle = "#152b50"; ctx.fillRect(chaser.x + 6, chaser.y + 31, 24, 7);
+      }
+      for (const explosion of explosions) {
+        const progress = 1 - explosion.life / 28;
+        const radius = 12 + progress * 34;
+        ctx.save();
+        ctx.globalAlpha = explosion.life / 28;
+        ctx.strokeStyle = "#fff3a1";
+        ctx.lineWidth = 6 - progress * 3;
+        ctx.beginPath(); ctx.arc(explosion.x, explosion.y, radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "#ff9f43";
+        ctx.beginPath(); ctx.arc(explosion.x, explosion.y, 10 * (1 - progress * 0.65), 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      if (!player.dashAvailable && player.invulnerable > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = "#d9fff0";
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(player.x + player.w / 2, player.y + player.h / 2, 28, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = "#f4b83f"; ctx.fillRect(goal.x, goal.y, goal.w, goal.h); ctx.fillStyle = "#fff3a6"; ctx.fillRect(goal.x + 7, goal.y + 12, 20, 116);
+      ctx.fillStyle = "#e67b32"; ctx.beginPath(); ctx.moveTo(goal.x - 20, goal.y + 10); ctx.lineTo(goal.x + 17, goal.y - 22); ctx.lineTo(goal.x + 54, goal.y + 10); ctx.closePath(); ctx.fill();
+      if (player.invulnerable <= 0 || Math.floor(player.invulnerable / 8) % 2) {
+        ctx.fillStyle = "#6b3f2a"; ctx.fillRect(player.x + 5, player.y + 17, 22, 35);
+        ctx.fillStyle = "#ffd1a6"; ctx.beginPath(); ctx.arc(player.x + 16, player.y + 13, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#34222a"; ctx.fillRect(player.x + 3, player.y, 26, 9); ctx.fillRect(player.x + 11, player.y - 5, 13, 8);
+        ctx.fillStyle = "#d8b15a"; ctx.fillRect(player.x + 4, player.y + 22, 22, 5);
+        ctx.fillStyle = "#2c2735"; ctx.fillRect(player.x + 4, player.y + 48, 9, 7); ctx.fillRect(player.x + 19, player.y + 48, 9, 7);
+        ctx.fillStyle = "#2b1d25"; ctx.fillRect(player.x + 7, player.y + 10, 18, 5);
+      }
+      ctx.restore();
+      if (!running) {
+        ctx.fillStyle = "rgba(10,20,38,.68)"; ctx.fillRect(0, 0, 800, 450); ctx.fillStyle = "#fff";
+        ctx.font = "bold 30px Arial"; ctx.textAlign = "center";
+        ctx.fillText(won ? "Grove cleared!" : levelComplete ? `Level ${level} complete!` : "Adventure over", 400, 205);
+        ctx.font = "18px Arial"; ctx.fillText(won || !levelComplete ? "Press Restart to play again" : `Get ready for level ${level + 1}`, 400, 240); ctx.textAlign = "start";
+      }
+    }
+
+    function loop(now) {
+      if (!running) { draw(); return; }
+      const dt = Math.min(2.2, (now - lastTime) / 16.67); lastTime = now;
+      update(dt); draw(); animation = requestAnimationFrame(loop);
+    }
+
+    document.addEventListener("keydown", event => {
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "a", "d", "w", " ", "Shift"].includes(key)) { event.preventDefault(); keys.add(key); }
+    });
+    document.addEventListener("keyup", event => {
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      keys.delete(key);
+    });
+    window.addEventListener("blur", clearKeys);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearKeys();
+    });
+    document.querySelector("#restart").addEventListener("click", reset);
+    level = 1; makeWorld(); player = { x: 70, y: 320, w: 30, h: 54, vx: 0, vy: 0, grounded: false, jumpHeld: false, dashHeld: false, invulnerable: 0, dashAvailable: true, checkpointX: 70, checkpointY: 336 }; camera = 0; gems = 0; lives = 3; running = false; won = false; levelComplete = false; updateLevelSelect(); updateHud(); draw();
+  </script>
+</body>
+</html>

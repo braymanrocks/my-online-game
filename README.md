@@ -18,3 +18,5 @@ A gateway to browser games.
 - [Magnet Mayhem](magnet-mayhem.html)
 - [Coin Caper](coin-caper.html)
 - [Game Lounge](game-lounge.html)
+- [Letter Legion](letter-legion.html)
+- [Warpath Arena](warpath-arena.html)

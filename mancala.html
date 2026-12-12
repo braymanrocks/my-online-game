@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mancala | My Online Game</title>
+<style>
+:root{color-scheme:dark;font-family:Arial,sans-serif}body{background:#3b251d;color:#fff;margin:0;min-height:100vh}main{margin:auto;max-width:760px;padding:24px 16px;text-align:center}a{color:#ffd45a}.panel{background:#60402c;border:1px solid #ffffff35;border-radius:18px;padding:20px}.row{display:flex;gap:10px;justify-content:center;margin:15px 0}.pit{background:#bd8652;border:3px solid #3c2319;border-radius:50%;color:#fff;cursor:pointer;font-size:1.2rem;height:68px;width:68px}.store{align-items:center;background:#bd8652;border:3px solid #3c2319;border-radius:30px;display:flex;font-size:1.4rem;justify-content:center;min-height:88px;padding:10px;width:75px}.action{background:#ffd45a;border:0;border-radius:9px;color:#3b251d;cursor:pointer;font:inherit;font-weight:bold;padding:10px 16px}#status{color:#f1dfca;min-height:1.5em}
+</style></head>
+<body><main><a href="index.html">← Back to games</a><h1>Mancala</h1><section class="panel"><p id="status">Your side is the bottom row. Choose a pit to sow its stones.</p><label>Bot difficulty <select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label><div class="row"><div id="cpuStore" class="store">0</div><div id="top" class="row"></div><div id="playerStore" class="store">0</div></div><div id="bottom" class="row"></div><button id="restart" class="action" type="button">Restart</button></section></main>
+<script>
+const top=document.querySelector("#top"),bottom=document.querySelector("#bottom"),ps=document.querySelector("#playerStore"),cs=document.querySelector("#cpuStore"),status=document.querySelector("#status"),difficulty=document.querySelector("#difficulty");let pits,stores,turn;
+function reset(){pits=[4,4,4,4,4,4,4,4,4,4,4,4];stores=[0,0];turn=0;render()}
+function render(){top.innerHTML="";bottom.innerHTML="";for(let i=0;i<6;i++){const t=document.createElement("button");t.className="pit";t.type="button";t.textContent=pits[11-i];t.disabled=turn!==1;t.addEventListener("click",()=>cpuMove(11-i));top.append(t)}for(let i=0;i<6;i++){const b=document.createElement("button");b.className="pit";b.type="button";b.textContent=pits[i];b.disabled=turn!==0;b.addEventListener("click",()=>playerMove(i));bottom.append(b)}ps.textContent=stores[0];cs.textContent=stores[1]}
+const playerPath=[0,1,2,3,4,5,"p",11,10,9,8,7,"c"],cpuPath=[11,10,9,8,7,"c",0,1,2,3,4,5,"p"];
+function sow(i,owner){let path=owner===0?playerPath:cpuPath,stones=pits[i];pits[i]=0;let pos=path.indexOf(i);while(stones--){pos=(pos+1)%path.length;const spot=path[pos];if(spot==="p")stores[0]++;else if(spot==="c")stores[1]++;else pits[spot]++}return path[pos]}
+function playerMove(i){if(turn!==0||!pits[i])return;const last=sow(i,0);if(last!=="p"){turn=1;status.textContent="Opponent is thinking...";render();setTimeout(cpu,450)}else{status.textContent="Extra turn! Choose another pit.";render()}}
+function cpuMove(i){if(turn!==1||!pits[i])return;cpuTurn(i)}
+function cpu(){const options=pits.slice(6).map((v,i)=>v?i+6:-1).filter(i=>i>=0);if(!options.length){turn=0;render();return}let i;if(difficulty.value==="Easy")i=options[Math.floor(Math.random()*options.length)];else if(difficulty.value==="Medium")i=options.sort((a,b)=>pits[b]-pits[a])[0];else i=options.find(x=>cpuPath[(cpuPath.indexOf(x)+pits[x])%cpuPath.length]==="c")||options.sort((a,b)=>pits[b]-pits[a])[0];cpuTurn(i)}
+function cpuTurn(i){const last=sow(i,1);if(last==="c"){status.textContent="Bot earned an extra turn.";render();setTimeout(cpu,450)}else{turn=0;status.textContent="Your turn.";render()}}
+document.querySelector("#restart").addEventListener("click",reset);reset();
+</script></body></html>

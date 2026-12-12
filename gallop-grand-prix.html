@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gallop Grand Prix | My Online Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { background: radial-gradient(circle at top, #5276a5, #122139 72%); color: #f8fbff; margin: 0; min-height: 100vh; }
+    main { margin: auto; max-width: 1040px; padding: 22px 14px 42px; }
+    a { color: #ffda69; }
+    h1 { font-size: clamp(2.4rem, 8vw, 5rem); letter-spacing: -.08em; margin: 14px 0 4px; text-align: center; }
+    .tagline { color: #d7e5f5; margin: 0 auto 18px; text-align: center; }
+    .game-shell { background: #17283ee8; border: 1px solid #ffffff3b; border-radius: 18px; box-shadow: 0 20px 60px #0008; overflow: hidden; }
+    canvas { background: #8bd1f2; display: block; height: auto; image-rendering: auto; width: 100%; }
+    .hud { align-items: center; background: #0c1729ed; display: flex; flex-wrap: wrap; gap: 12px 22px; justify-content: center; padding: 12px; }
+    .hud strong { color: #ffda69; }
+    #start { background: #ffda69; border: 0; border-radius: 9px; color: #172238; cursor: pointer; font: inherit; font-weight: bold; padding: 10px 18px; }
+    #start:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    #status { color: #d7e5f5; min-height: 1.5em; text-align: center; }
+    .help { color: #d7e5f5; line-height: 1.55; margin: 16px auto 0; max-width: 820px; text-align: center; }
+    kbd { background: #0b1729; border: 1px solid #7086a6; border-radius: 4px; padding: 2px 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="index.html">← Back to games</a>
+    <h1>Gallop Grand Prix</h1>
+    <p class="tagline">Race through the countryside, clear the fences, and become the fastest rider!</p>
+    <section class="game-shell" aria-label="Gallop Grand Prix 3D horse race">
+      <div class="hud">
+        <span>Distance: <strong id="distance">0%</strong></span>
+        <span>Apples: <strong id="apples">0</strong></span>
+        <span>Time: <strong id="time">0.0s</strong></span>
+        <button id="start" type="button">Start Race</button>
+      </div>
+      <canvas id="track" width="1000" height="560" aria-label="Three-dimensional horse race track"></canvas>
+      <p id="status" role="status">Use the arrow keys or A/D to steer. Press Space to jump.</p>
+    </section>
+    <p class="help"><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> jumps fences and puddles · Collect apples to gain a short speed boost.</p>
+  </main>
+  <script>
+    const canvas = document.querySelector("#track");
+    const ctx = canvas.getContext("2d");
+    const startButton = document.querySelector("#start");
+    const distanceLabel = document.querySelector("#distance");
+    const applesLabel = document.querySelector("#apples");
+    const timeLabel = document.querySelector("#time");
+    const status = document.querySelector("#status");
+    const keys = new Set();
+    const player = { lane: 0, jump: 0, jumpVelocity: 0 };
+    const worldLength = 1000;
+    let objects = [];
+    let position = 0;
+    let apples = 0;
+    let speed = 0;
+    let elapsed = 0;
+    let running = false;
+    let lastFrame = 0;
+    let animation;
+
+    function createCourse() {
+      objects = [];
+      for (let distance = 90; distance < worldLength; distance += 55 + Math.random() * 65) {
+        const type = Math.random() < 0.62 ? "fence" : "apple";
+        objects.push({ type, distance, lane: Math.floor(Math.random() * 3) - 1, hit: false });
+      }
+      for (let distance = 150; distance < worldLength; distance += 180 + Math.random() * 100) {
+        objects.push({ type: "puddle", distance, lane: Math.floor(Math.random() * 3) - 1, hit: false });
+      }
+    }
+
+    function project(distance, lane) {
+      const depth = Math.max(0, Math.min(1, 1 - distance / 210));
+      const horizon = canvas.height * .39;
+      const ground = canvas.height * .88;
+      const y = horizon + (ground - horizon) * depth;
+      const roadWidth = 75 + 600 * depth;
+      return { x: canvas.width / 2 + lane * roadWidth / 3, y, depth, roadWidth };
+    }
+
+    function drawScenery() {
+      const sky = ctx.createLinearGradient(0, 0, 0, canvas.height * .65);
+      sky.addColorStop(0, "#75bce0");
+      sky.addColorStop(1, "#e4f2dc");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#5b9b61";
+      ctx.fillRect(0, canvas.height * .39, canvas.width, canvas.height * .61);
+      ctx.fillStyle = "#356c49";
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height * .39);
+      ctx.lineTo(120, canvas.height * .28);
+      ctx.lineTo(250, canvas.height * .39);
+      ctx.lineTo(390, canvas.height * .25);
+      ctx.lineTo(520, canvas.height * .39);
+      ctx.lineTo(700, canvas.height * .23);
+      ctx.lineTo(860, canvas.height * .39);
+      ctx.lineTo(1000, canvas.height * .27);
+      ctx.lineTo(1000, canvas.height * .48);
+      ctx.lineTo(0, canvas.height * .48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#7ec56d";
+      ctx.fillRect(0, canvas.height * .42, canvas.width, canvas.height * .58);
+    }
+
+    function drawTrack() {
+      const horizon = canvas.height * .39;
+      ctx.fillStyle = "#9c6f48";
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2 - 35, horizon);
+      ctx.lineTo(canvas.width / 2 + 35, horizon);
+      ctx.lineTo(canvas.width - 80, canvas.height);
+      ctx.lineTo(80, canvas.height);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#f4d38b";
+      ctx.lineWidth = 4;
+      [-1, 1].forEach((lane) => {
+        ctx.beginPath();
+        ctx.moveTo(canvas.width / 2 + lane * 12, horizon);
+        ctx.lineTo(canvas.width / 2 + lane * 300, canvas.height);
+        ctx.stroke();
+      });
+      ctx.lineWidth = 1;
+    }
+
+    function drawObject(object) {
+      const distance = object.distance - position;
+      if (distance <= 0 || distance > 220 || object.hit) return;
+      const point = project(distance, object.lane);
+      const size = 10 + point.depth * 65;
+      ctx.save();
+      ctx.translate(point.x, point.y);
+      if (object.type === "fence") {
+        ctx.fillStyle = "#f6e1ad";
+        ctx.fillRect(-size * .55, -size * .72, size * .12, size * .72);
+        ctx.fillRect(size * .43, -size * .72, size * .12, size * .72);
+        ctx.fillRect(-size * .55, -size * .56, size * 1.1, size * .13);
+        ctx.fillRect(-size * .55, -size * .3, size * 1.1, size * .13);
+      } else if (object.type === "puddle") {
+        ctx.fillStyle = "#386e9b99";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * .72, size * .22, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.font = `${Math.max(14, size)}px Arial`;
+        ctx.textAlign = "center";
+        ctx.fillText("🍎", 0, 0);
+      }
+      ctx.restore();
+    }
+
+    function drawHorse() {
+      const x = canvas.width / 2 + player.lane * 105;
+      const base = canvas.height - 54 - player.jump;
+      ctx.save();
+      ctx.translate(x, base);
+      ctx.font = "72px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("🐎", 0, 0);
+      ctx.font = "26px Arial";
+      ctx.fillText("🏇", 0, -42);
+      ctx.restore();
+    }
+
+    function draw() {
+      drawScenery();
+      drawTrack();
+      objects.slice().sort((a, b) => b.distance - a.distance).forEach(drawObject);
+      drawHorse();
+    }
+
+    function jump() {
+      if (running && player.jump === 0) player.jumpVelocity = 11;
+    }
+
+    function update(dt) {
+      const steer = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0);
+      player.lane = Math.max(-1, Math.min(1, player.lane + steer * dt * 2.8));
+      if (player.jump > 0 || player.jumpVelocity > 0) {
+        player.jump += player.jumpVelocity;
+        player.jumpVelocity -= 24 * dt;
+        if (player.jump <= 0) { player.jump = 0; player.jumpVelocity = 0; }
+      }
+      const boost = apples > 0 && keys.has("shift") ? 1.4 : 1;
+      speed = 34 * boost;
+      position += speed * dt;
+      elapsed += dt;
+      objects.forEach((object) => {
+        if (object.hit || Math.abs(object.distance - position) > 5) return;
+        if (Math.abs(object.lane - player.lane) < .45) {
+          if (object.type === "apple") { apples += 1; object.hit = true; status.textContent = "Apple collected! Hold Shift for a speed boost."; }
+          else if (player.jump < 22) { object.hit = true; speed = 12; status.textContent = object.type === "fence" ? "You hit a fence! Jump with Space." : "Splash! Jump over puddles."; }
+          else { object.hit = true; status.textContent = "Great jump! Keep galloping."; }
+        }
+      });
+      distanceLabel.textContent = `${Math.min(100, Math.floor(position / worldLength * 100))}%`;
+      applesLabel.textContent = apples;
+      timeLabel.textContent = `${elapsed.toFixed(1)}s`;
+      if (position >= worldLength) endRace();
+    }
+
+    function frame(time) {
+      const dt = Math.min(.05, (time - lastFrame) / 1000 || 0);
+      lastFrame = time;
+      if (running) update(dt);
+      draw();
+      if (running) animation = requestAnimationFrame(frame);
+    }
+
+    function endRace() {
+      running = false;
+      cancelAnimationFrame(animation);
+      startButton.disabled = false;
+      startButton.textContent = "Race Again";
+      status.textContent = `Finish line crossed in ${elapsed.toFixed(1)} seconds with ${apples} apples!`;
+      draw();
+    }
+
+    function startRace() {
+      position = 0;
+      apples = 0;
+      elapsed = 0;
+      player.lane = 0;
+      player.jump = 0;
+      player.jumpVelocity = 0;
+      createCourse();
+      running = true;
+      startButton.disabled = true;
+      startButton.textContent = "Racing...";
+      status.textContent = "Gallop! Watch for fences and puddles.";
+      lastFrame = performance.now();
+      cancelAnimationFrame(animation);
+      animation = requestAnimationFrame(frame);
+    }
+
+    window.addEventListener("keydown", (event) => {
+      keys.add(event.key.toLowerCase());
+      if (["arrowleft", "arrowright", "a", "d", " "].includes(event.key.toLowerCase())) event.preventDefault();
+      if (event.key === " ") jump();
+    });
+    window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
+    startButton.addEventListener("click", startRace);
+    draw();
+  </script>
+</body>
+</html>

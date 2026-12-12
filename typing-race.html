@@ -31,10 +31,34 @@
       .track { background: repeating-linear-gradient(90deg, #333f51 0 36px, #3d4c61 36px 72px); border: 4px solid #dfe8f7; border-radius: 13px; height: 82px; margin: 14px 0; overflow: hidden; position: relative; }
       .finish { background: repeating-conic-gradient(#111 0 25%, #fff 0 50%) 0 / 14px 14px; bottom: 0; position: absolute; right: 7%; top: 0; width: 16px; z-index: 2; }
       .car { font-size: 2.8rem; left: 4%; line-height: 1; position: absolute; top: 18px; transform: scaleX(-1); transition: left 100ms ease-out; z-index: 3; }
+      .opponent-car { filter: hue-rotate(135deg); top: 42px; }
       textarea { background: #0b1326; border: 2px solid #647da8; border-radius: 12px; color: #fff; display: block; line-height: 1.5; min-height: 105px; padding: 14px; resize: vertical; width: 100%; }
       textarea:focus { border-color: #ffd45d; outline: 3px solid #ffd45d55; }
       textarea:disabled { opacity: .65; }
       #status { color: #c8d5f0; min-height: 1.5em; }
+      #difficulty-label { color: #ffe68d; font-weight: bold; margin: 8px 0; text-align: center; }
+      .lesson-panel[hidden] { display: none; }
+      .lesson-list { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); margin: 16px 0 24px; }
+      .lesson-list button { background: #25375c; color: #fff; padding: 9px 8px; }
+      .lesson-list button.selected { background: #ffd45d; color: #332607; }
+      .lesson-card { background: #101a31; border: 1px solid #536b9d; border-radius: 12px; padding: 18px; }
+      .lesson-card h2 { margin-top: 0; }
+      #lesson-letter { color: #ffe68d; font-size: 3rem; font-weight: bold; margin: 8px 0; text-align: center; }
+      #lesson-challenge { background: #172646; border-radius: 10px; color: #c9e8ff; font-family: monospace; font-size: 1.15rem; letter-spacing: .12em; line-height: 1.7; padding: 14px; word-break: break-word; }
+      .finger-buttons { display: grid; gap: 7px; grid-template-columns: repeat(4, 1fr); margin: 14px 0; }
+      .finger-buttons button { background: #25375c; color: #fff; font-size: .9rem; padding: 9px 5px; }
+      .finger-buttons button.selected { background: #ffd45d; color: #332607; }
+      .finger-buttons button.correct { background: #63d391; color: #102d1e; }
+      #lesson-time, #lesson-speed, #lesson-accuracy { color: #ffd45d; font-weight: bold; }
+      .result-overlay { align-items: center; background: rgba(8, 15, 35, .9); display: flex; inset: 0; justify-content: center; padding: 20px; position: fixed; text-align: center; z-index: 20; }
+      .result-overlay[hidden] { display: none; }
+      .result-card { border: 3px solid #ffd45d; border-radius: 22px; max-width: 470px; padding: 36px 44px; position: relative; transform: scale(1); }
+      .result-card h2 { font-size: clamp(2.5rem, 9vw, 5rem); margin: 0 0 10px; }
+      .result-card p { color: #dce8f8; font-size: 1.1rem; margin: 0; }
+      .result-overlay.success .result-card { animation: celebration 650ms ease-out; background: #24543f; }
+      .result-overlay.failure .result-card { animation: disappointment 450ms ease-out; background: #5a2941; border-color: #ff829c; }
+      @keyframes celebration { 0% { box-shadow: 0 0 0 0 #ffe77a; transform: scale(.2) rotate(-8deg); } 55% { box-shadow: 0 0 0 34px transparent, 0 0 70px 20px #ffe77a; transform: scale(1.14) rotate(3deg); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1) rotate(0); } }
+      @keyframes disappointment { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-14px); } 75% { transform: translateX(14px); } }
       @media (max-width: 550px) { .stats { grid-template-columns: 1fr; } input, select { display: block; margin: 7px 0 0; width: 100%; } }
 
       .pause-toggle { background:#ffd45d; border:0; border-radius:8px; color:#17203b; cursor:pointer; font:inherit; font-weight:bold; padding:9px 13px; position:fixed; right:18px; top:18px; z-index:100; }
@@ -48,25 +72,57 @@
       <a href="my-online-games.html">&larr; All games</a>
       <h1>Typing Race</h1>
       <p class="intro">Type the complete passage as quickly and accurately as you can.</p>
-      <section class="panel" aria-label="Typing Race game">
+      <section id="race-panel" class="panel" aria-label="Typing Race game">
         <div class="top">
           <label>Player name <input id="name" maxlength="20" value="Player" autocomplete="nickname"></label>
-          <label>Difficulty <select id="difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+          <label>Story words <select id="word-count"><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="50">50</option><option value="75">75</option><option value="100">100</option></select></label>
+          <label>Time limit <select id="time-limit"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="120">120 seconds</option></select></label>
           <div class="score">High score <strong id="high-score">No score yet</strong></div>
+          <button id="open-lessons" type="button">Lessons</button>
           <button id="restart" type="button">Start race</button>
         </div>
+        <p id="difficulty-label" aria-live="polite"></p>
         <div class="stats" aria-live="polite">
           <div class="stat"><b id="time">15</b>seconds</div>
           <div class="stat"><b id="wpm">0</b>WPM</div>
           <div class="stat"><b id="accuracy">100%</b>accuracy</div>
         </div>
         <p id="passage" aria-label="Passage to type"></p>
-        <div class="track" aria-label="Typing race track"><div class="finish" aria-label="Finish line"></div><span id="car" class="car" aria-label="Your car">🏎️</span></div>
+        <div class="track" aria-label="Typing race track"><div class="finish" aria-label="Finish line"></div><span id="car" class="car" aria-label="Your car">🏎️</span><span id="opponent-car" class="car opponent-car" aria-label="Opponent car">🚗</span></div>
         <label for="typing">Type the passage</label>
         <button id="type-p" type="button" aria-label="Enter the letter P">Type P</button><textarea id="typing" disabled spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="status"></textarea>
         <p id="status" role="status">Press Start race to begin. P pauses; use Type P when that letter is needed. Your best WPM is saved on this device.</p>
       </section>
+      <section id="lessons-panel" class="panel lesson-panel" aria-label="Typing lessons" hidden>
+        <div class="top">
+          <div>
+            <h2>Letter Lessons</h2>
+            <p class="intro">Practice each letter, then type a challenge using every letter you have learned.</p>
+          </div>
+          <button id="back-to-race" type="button">Back to race</button>
+        </div>
+        <div id="lesson-list" class="lesson-list" aria-label="Letter lessons"></div>
+        <div class="lesson-card">
+          <h2 id="lesson-title">Lesson 1: Letter A</h2>
+          <div id="lesson-letter">A</div>
+          <p id="lesson-instruction">This letter is typed with the left pinky finger.</p>
+          <div id="lesson-challenge" aria-label="Lesson challenge"></div>
+          <div id="lesson-finger-buttons" class="finger-buttons" aria-label="Choose the typing finger"></div>
+          <p><strong>Timer:</strong> <span id="lesson-time">0.0</span>s · <strong>Speed:</strong> <span id="lesson-speed">0</span> WPM · <strong>Accuracy:</strong> <span id="lesson-accuracy">100%</span></p>
+          <button id="start-lesson" type="button">Start lesson</button>
+          <button id="continue-lesson" type="button" hidden>Continue</button>
+          <textarea id="lesson-typing" disabled spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Type the lesson challenge"></textarea>
+          <p id="lesson-status" role="status">Choose a lesson and press Start lesson.</p>
+        </div>
+      </section>
     </main>
+    <div id="result-overlay" class="result-overlay" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
+      <div class="result-card">
+        <h2 id="result-title"></h2>
+        <p id="result-message"></p>
+        <button id="result-restart" type="button">Race again</button>
+      </div>
+    </div>
     <script>
       const PAUSE_STORAGE_KEY = "pause-typing-race";
       let paused = sessionStorage.getItem(PAUSE_STORAGE_KEY) === "true";
@@ -88,26 +144,291 @@
         document.addEventListener("keydown", event => { if (event.key.toLowerCase() === "p" && !event.repeat) { event.preventDefault(); event.stopImmediatePropagation(); setGamePaused(!paused); return; } if (paused) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
       }
 
-      const RACES = {
-        easy: { seconds: 40, passage: "The bright car races down the road. Type each word carefully and reach the finish line." },
-        medium: { seconds: 25, passage: "A quick explorer crossed the bright valley at sunrise. Every careful step revealed a new trail, a hidden stream, and a chance to learn something useful." },
-        hard: { seconds: 15, passage: "A quick explorer crossed the bright valley at sunrise. Every careful step revealed a new trail, a hidden stream, and a chance to learn something useful. Fast fingers can win this race, but accurate typing makes every word count." }
-      };
-      let race = RACES.medium;
+      let race = { seconds: 30, passage: "" };
       let passage = race.passage;
       const highScoreElement = document.querySelector("#high-score");
-      const difficultyElement = document.querySelector("#difficulty");
+      const wordCountElement = document.querySelector("#word-count");
+      const timeLimitElement = document.querySelector("#time-limit");
+      const difficultyLabelElement = document.querySelector("#difficulty-label");
       const nameElement = document.querySelector("#name");
       const passageElement = document.querySelector("#passage");
       const carElement = document.querySelector("#car");
+      const opponentCarElement = document.querySelector("#opponent-car");
       const restartButton = document.querySelector("#restart");
       const statusElement = document.querySelector("#status");
       const typingElement = document.querySelector("#typing");
       const timeElement = document.querySelector("#time");
       const wpmElement = document.querySelector("#wpm");
       const accuracyElement = document.querySelector("#accuracy");
+      const resultOverlay = document.querySelector("#result-overlay");
+      const resultTitle = document.querySelector("#result-title");
+      const resultMessage = document.querySelector("#result-message");
+      const resultRestartButton = document.querySelector("#result-restart");
+      const racePanel = document.querySelector("#race-panel");
+      const lessonsPanel = document.querySelector("#lessons-panel");
+      const lessonList = document.querySelector("#lesson-list");
+      const lessonTitle = document.querySelector("#lesson-title");
+      const lessonLetter = document.querySelector("#lesson-letter");
+      const lessonChallengeElement = document.querySelector("#lesson-challenge");
+      const lessonTimeElement = document.querySelector("#lesson-time");
+      const lessonSpeedElement = document.querySelector("#lesson-speed");
+      const lessonAccuracyElement = document.querySelector("#lesson-accuracy");
+      const lessonTypingElement = document.querySelector("#lesson-typing");
+      const lessonStatusElement = document.querySelector("#lesson-status");
+      const lessonInstructionElement = document.querySelector("#lesson-instruction");
+      const lessonFingerButtons = document.querySelector("#lesson-finger-buttons");
+      const startLessonButton = document.querySelector("#start-lesson");
+      const continueLessonButton = document.querySelector("#continue-lesson");
+      const openLessonsButton = document.querySelector("#open-lessons");
+      const backToRaceButton = document.querySelector("#back-to-race");
       let startedAt = 0;
       let timer;
+      const alphabet = "abcdefghijklmnopqrstuvwxyz";
+      let selectedLesson = 0;
+      let lessonChallenge = "";
+      let lessonStartedAt = 0;
+      let lessonTimer;
+      let lessonStage = "practice";
+      let quizLetters = [];
+      let quizIndex = 0;
+      let selectedFinger = "";
+      const FINGERS = [
+        ["left-pinky", "Left pinky"], ["left-ring", "Left ring"], ["left-middle", "Left middle"], ["left-index", "Left index"],
+        ["right-index", "Right index"], ["right-middle", "Right middle"], ["right-ring", "Right ring"], ["right-pinky", "Right pinky"]
+      ];
+      const FINGER_FOR_LETTER = {
+        q: "left-pinky", a: "left-pinky", z: "left-pinky",
+        w: "left-ring", s: "left-ring", x: "left-ring",
+        e: "left-middle", d: "left-middle", c: "left-middle",
+        r: "left-index", f: "left-index", v: "left-index", t: "left-index", g: "left-index", b: "left-index",
+        y: "right-index", h: "right-index", n: "right-index", u: "right-index", j: "right-index", m: "right-index",
+        i: "right-middle", k: "right-middle",
+        o: "right-ring", l: "right-ring",
+        p: "right-pinky"
+      };
+
+      const STORIES = [
+        "At sunrise, Mira found a tiny map beneath the old bridge. She followed its silver trail through the whispering forest, crossed a stream, and discovered a friendly inventor waiting beside a glowing airship. Together they repaired the engine, visited the clouds, and returned home before the stars appeared.",
+        "Captain Rowan heard a bell ringing inside the mountain. With a brave fox beside him, he climbed the rocky path, opened a secret door, and found a forgotten library. The books described a storm approaching town, so Rowan hurried home and helped every neighbor prepare before the rain arrived.",
+        "Niko built a small wooden boat and sailed across the blue lake. A talking heron guided him toward an island covered in flowers, where he found a lonely robot. Niko fixed the robot's broken wheel, and the two friends returned together to build a bright garden near the water.",
+        "The village clock stopped at midnight, and everyone feared morning would never come. Lila carried a lantern to the highest hill, where a sleepy moon moth guarded the missing gear. After Lila solved its riddle, the moth returned the gear, and the village woke to a golden sunrise."
+      ];
+      const EXTRA_WORDS = "The journey continued through bright fields while new friends shared warm food, clever plans, and hopeful songs around a cheerful campfire".split(" ");
+
+      function makeStory(wordCount) {
+        const source = STORIES[Math.floor(Math.random() * STORIES.length)].replace(/\s+/g, " ").trim().split(" ");
+        let words = source.slice();
+        let extraIndex = 0;
+        while (words.length < wordCount) {
+          words.push(EXTRA_WORDS[extraIndex % EXTRA_WORDS.length]);
+          extraIndex++;
+        }
+        words = words.slice(0, wordCount);
+        const story = words.join(" ");
+        return /[.!?]$/.test(story) ? story : `${story}.`;
+      }
+
+      function getRequiredWpm() {
+        return Math.ceil(Number(wordCountElement.value) / (Number(timeLimitElement.value) / 60));
+      }
+
+      function getDifficulty(requiredWpm) {
+        if (requiredWpm <= 10) return "Super easy";
+        if (requiredWpm <= 20) return "Easy";
+        if (requiredWpm <= 30) return "Easy medium";
+        if (requiredWpm <= 40) return "Medium";
+        if (requiredWpm <= 50) return "Hard medium";
+        if (requiredWpm <= 65) return "Hard";
+        if (requiredWpm <= 85) return "Super hard";
+        return "Crazy crazy hard";
+      }
+
+      function updateDifficulty() {
+        const requiredWpm = getRequiredWpm();
+        difficultyLabelElement.textContent = `Difficulty: ${getDifficulty(requiredWpm)} · Needed speed: about ${requiredWpm} WPM`;
+      }
+
+      function fingerLabel(letter) {
+        return FINGERS.find(([finger]) => finger === FINGER_FOR_LETTER[letter])[1].toLowerCase();
+      }
+
+      function buildPracticeChallenge(lessonIndex) {
+        const letter = alphabet[lessonIndex];
+        return Array.from({ length: 6 }, () => letter).join(" ");
+      }
+
+      function shuffledLetters(lessonIndex) {
+        const letters = alphabet.slice(0, lessonIndex + 1).split("");
+        for (let index = letters.length - 1; index > 0; index--) {
+          const swapIndex = Math.floor(Math.random() * (index + 1));
+          [letters[index], letters[swapIndex]] = [letters[swapIndex], letters[index]];
+        }
+        return letters;
+      }
+
+      function buildFinalChallenge(lessonIndex) {
+        const learned = alphabet.slice(0, lessonIndex + 1).split("");
+        const rounds = Math.max(1, Math.min(3, Math.ceil(12 / learned.length)));
+        const result = [];
+        for (let round = 0; round < rounds; round++) result.push(...shuffledLetters(lessonIndex));
+        return result.join(" ");
+      }
+
+      function renderLessonList() {
+        lessonList.replaceChildren(...alphabet.split("").map((letter, index) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = `Lesson ${index + 1}: ${letter.toUpperCase()}`;
+          button.className = index === selectedLesson ? "selected" : "";
+          button.addEventListener("click", () => selectLesson(index));
+          return button;
+        }));
+      }
+
+      function renderFingerButtons() {
+        lessonFingerButtons.replaceChildren(...FINGERS.map(([finger, label]) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.className = selectedFinger === finger ? "selected" : "";
+          button.addEventListener("click", () => {
+            selectedFinger = finger;
+            renderFingerButtons();
+            lessonStatusElement.textContent = `Now type the letter ${alphabet[quizLetters[quizIndex]].toUpperCase()}.`;
+            lessonTypingElement.focus();
+          });
+          return button;
+        }));
+      }
+
+      function selectLesson(lessonIndex) {
+        clearInterval(lessonTimer);
+        lessonTimer = null;
+        selectedLesson = lessonIndex;
+        lessonStage = "practice";
+        selectedFinger = "";
+        quizLetters = [];
+        quizIndex = 0;
+        lessonChallenge = buildPracticeChallenge(selectedLesson);
+        lessonTitle.textContent = `Lesson ${selectedLesson + 1}: Letter ${alphabet[selectedLesson].toUpperCase()}`;
+        lessonLetter.textContent = alphabet[selectedLesson].toUpperCase();
+        lessonInstructionElement.textContent = `This letter is typed with the ${fingerLabel(alphabet[selectedLesson])}. Practice it six times, then continue.`;
+        lessonChallengeElement.textContent = lessonChallenge;
+        lessonFingerButtons.replaceChildren();
+        lessonFingerButtons.hidden = true;
+        lessonTypingElement.value = "";
+        lessonTypingElement.disabled = true;
+        lessonTimeElement.textContent = "0.0";
+        lessonSpeedElement.textContent = "0";
+        lessonAccuracyElement.textContent = "100%";
+        lessonStatusElement.textContent = "Press Start lesson to practice this letter.";
+        startLessonButton.textContent = "Start lesson";
+        startLessonButton.hidden = false;
+        continueLessonButton.hidden = true;
+        renderLessonList();
+      }
+
+      function lessonMeasurements() {
+        const typed = lessonTypingElement.value;
+        const correct = [...typed].filter((character, index) => character === lessonChallenge[index]).length;
+        const elapsedSeconds = lessonStartedAt ? Math.max((Date.now() - lessonStartedAt) / 1000, 0.1) : 0;
+        const speed = elapsedSeconds ? Math.round((correct / 5) / (elapsedSeconds / 60)) : 0;
+        const accuracy = typed.length ? Math.round((correct / typed.length) * 100) : 100;
+        return { speed, accuracy, elapsedSeconds };
+      }
+
+      function updateLessonStats() {
+        if (!lessonTimer) return;
+        const result = lessonMeasurements();
+        lessonTimeElement.textContent = result.elapsedSeconds.toFixed(1);
+        lessonSpeedElement.textContent = result.speed;
+        lessonAccuracyElement.textContent = `${result.accuracy}%`;
+      }
+
+      function finishLesson() {
+        if (!lessonTimer) return;
+        clearInterval(lessonTimer);
+        lessonTimer = null;
+        const result = lessonMeasurements();
+        lessonTimeElement.textContent = result.elapsedSeconds.toFixed(1);
+        lessonSpeedElement.textContent = result.speed;
+        lessonAccuracyElement.textContent = `${result.accuracy}%`;
+        lessonTypingElement.disabled = true;
+        startLessonButton.textContent = "Try lesson again";
+        startLessonButton.hidden = false;
+        continueLessonButton.hidden = true;
+        lessonStatusElement.textContent = `Lesson complete! You typed at ${result.speed} WPM with ${result.accuracy}% accuracy.`;
+      }
+
+      function startQuiz() {
+        lessonStage = "quiz";
+        quizLetters = shuffledLetters(selectedLesson);
+        quizIndex = 0;
+        selectedFinger = "";
+        lessonChallenge = quizLetters[quizIndex];
+        lessonInstructionElement.textContent = "Click the finger that types the shown letter, then type the letter.";
+        lessonChallengeElement.textContent = `Type this letter: ${lessonChallenge.toUpperCase()}`;
+        lessonTypingElement.value = "";
+        lessonTypingElement.disabled = false;
+        lessonFingerButtons.hidden = false;
+        continueLessonButton.hidden = true;
+        startLessonButton.hidden = true;
+        lessonStatusElement.textContent = "Choose the correct finger first.";
+        renderFingerButtons();
+        lessonTypingElement.focus();
+      }
+
+      function startFinalChallenge() {
+        lessonStage = "final";
+        lessonChallenge = buildFinalChallenge(selectedLesson);
+        lessonInstructionElement.textContent = "Type every learned letter in this mixed order. No identical letters are next to each other.";
+        lessonChallengeElement.textContent = lessonChallenge;
+        lessonFingerButtons.hidden = true;
+        continueLessonButton.hidden = true;
+        startLessonButton.hidden = true;
+        lessonTypingElement.value = "";
+        lessonTypingElement.disabled = false;
+        lessonStartedAt = 0;
+        lessonTimeElement.textContent = "0.0";
+        lessonSpeedElement.textContent = "0";
+        lessonAccuracyElement.textContent = "100%";
+        lessonStatusElement.textContent = "Type the full challenge. Your timer starts with the first character.";
+        lessonTypingElement.focus();
+      }
+
+      function continueLesson() {
+        if (lessonStage === "practice") startQuiz();
+        else if (lessonStage === "quiz") startFinalChallenge();
+      }
+
+      function startLesson() {
+        clearInterval(lessonTimer);
+        lessonStage = "practice";
+        lessonChallenge = buildPracticeChallenge(selectedLesson);
+        lessonTypingElement.value = "";
+        lessonTypingElement.disabled = false;
+        lessonStartedAt = 0;
+        lessonTimeElement.textContent = "0.0";
+        lessonSpeedElement.textContent = "0";
+        lessonAccuracyElement.textContent = "100%";
+        lessonInstructionElement.textContent = `This letter is typed with the ${fingerLabel(alphabet[selectedLesson])}. Practice it six times, then continue.`;
+        lessonChallengeElement.textContent = lessonChallenge;
+        lessonFingerButtons.hidden = true;
+        continueLessonButton.hidden = true;
+        lessonStatusElement.textContent = "Type the practice letters.";
+        startLessonButton.textContent = "Restart lesson";
+        lessonTypingElement.focus();
+      }
+
+      function preparePreview() {
+        race.seconds = Number(timeLimitElement.value);
+        passage = makeStory(Number(wordCountElement.value));
+        timeElement.textContent = race.seconds;
+        updateDifficulty();
+        renderPassage();
+        updateCar();
+        opponentCarElement.style.left = "4%";
+      }
 
       function getHighScore() {
         try { return JSON.parse(localStorage.getItem("typing-race-high-score")) || null; } catch { return null; }
@@ -136,6 +457,11 @@
         carElement.style.left = `${4 + correct / passage.length * 85}%`;
       }
 
+      function updateOpponentCar() {
+        const elapsed = startedAt ? Math.min(race.seconds, (Date.now() - startedAt) / 1000) : 0;
+        opponentCarElement.style.left = `${4 + elapsed / race.seconds * 85}%`;
+      }
+
       function measurements() {
         const typed = typingElement.value;
         const correct = [...typed].filter((character, index) => character === passage[index]).length;
@@ -150,11 +476,13 @@
         timeElement.textContent = race.seconds - elapsed;
         wpmElement.textContent = wpm;
         accuracyElement.textContent = `${accuracy}%`;
+        updateOpponentCar();
         if (elapsed >= race.seconds) finishRace(false);
       }
 
       function finishRace(completed) {
         if (!timer) return;
+        updateOpponentCar();
         clearInterval(timer);
         timer = null;
         typingElement.disabled = true;
@@ -169,49 +497,120 @@
           statusElement.textContent = `${completed ? "Passage complete!" : "Time is up!"} ${wpm} WPM at ${accuracy}% accuracy.`;
         }
         restartButton.textContent = "Race again";
+        resultOverlay.className = `result-overlay ${completed ? "success" : "failure"}`;
+        resultTitle.textContent = completed ? "Good boy!" : "Bad boy";
+        resultMessage.textContent = completed
+          ? `You finished the ${wordCountElement.value}-word story in time at ${wpm} WPM.`
+          : `You needed about ${getRequiredWpm()} WPM to finish this story in time.`;
+        resultOverlay.hidden = false;
       }
 
       function startRace() {
         clearInterval(timer);
-        race = RACES[difficultyElement.value];
-        passage = race.passage;
+        race.seconds = Number(timeLimitElement.value);
+        passage = makeStory(Number(wordCountElement.value));
+        resultOverlay.hidden = true;
         typingElement.value = "";
         typingElement.disabled = false;
         startedAt = Date.now();
         timeElement.textContent = race.seconds;
         wpmElement.textContent = "0";
         accuracyElement.textContent = "100%";
-        statusElement.textContent = "Go! Type the whole passage.";
+        statusElement.textContent = `Ready! Type this ${wordCountElement.value}-word story to start the timer.`;
         restartButton.textContent = "Restart race";
         renderPassage();
         updateCar();
+        opponentCarElement.style.left = "4%";
         typingElement.focus();
-        timer = setInterval(updateStats, 200);
       }
 
       typingElement.addEventListener("input", () => {
         if (paused) return;
         if (typingElement.value.length > passage.length) typingElement.value = typingElement.value.slice(0, passage.length);
+        if (!timer && typingElement.value.length > 0) {
+          startedAt = Date.now();
+          timer = setInterval(updateStats, 200);
+          statusElement.textContent = "Timer started! Keep typing.";
+        }
         renderPassage();
         updateCar();
+        updateOpponentCar();
         updateStats();
         if (typingElement.value === passage) finishRace(true);
       });
-      difficultyElement.addEventListener("change", () => {
-        if (timer) return;
-        race = RACES[difficultyElement.value];
-        passage = race.passage;
-        timeElement.textContent = race.seconds;
-        renderPassage();
-        updateCar();
+      lessonTypingElement.addEventListener("input", () => {
+        if (lessonTypingElement.value.length > lessonChallenge.length) lessonTypingElement.value = lessonTypingElement.value.slice(0, lessonChallenge.length);
+        if (lessonStage === "practice") {
+          if (lessonTypingElement.value === lessonChallenge) {
+            lessonTypingElement.disabled = true;
+            continueLessonButton.hidden = false;
+            lessonStatusElement.textContent = "Practice complete. Click Continue for the finger quiz.";
+          }
+          return;
+        }
+        if (lessonStage === "quiz") {
+          const typedLetter = lessonTypingElement.value.toLowerCase();
+          if (typedLetter.length === 0) return;
+          if (typedLetter !== lessonChallenge || selectedFinger !== FINGER_FOR_LETTER[lessonChallenge]) {
+            lessonStatusElement.textContent = typedLetter !== lessonChallenge
+              ? `Type ${lessonChallenge.toUpperCase()} for this question.`
+              : `That is the wrong finger. Use the ${fingerLabel(lessonChallenge)}.`;
+            lessonTypingElement.value = "";
+            return;
+          }
+          quizIndex++;
+          lessonTypingElement.value = "";
+          selectedFinger = "";
+          if (quizIndex >= quizLetters.length) {
+            lessonTypingElement.disabled = true;
+            lessonFingerButtons.replaceChildren();
+            continueLessonButton.hidden = false;
+            lessonStatusElement.textContent = "Finger quiz complete. Click Continue for the mixed-letter challenge.";
+            return;
+          }
+          lessonChallenge = quizLetters[quizIndex];
+          lessonChallengeElement.textContent = `Type this letter: ${lessonChallenge.toUpperCase()}`;
+          lessonStatusElement.textContent = "Choose the correct finger first.";
+          renderFingerButtons();
+          return;
+        }
+        if (lessonStage === "final" && !lessonTimer && lessonTypingElement.value.length > 0) {
+          lessonStartedAt = Date.now();
+          lessonTimer = setInterval(updateLessonStats, 100);
+        }
+        if (lessonStage === "final") {
+          updateLessonStats();
+          if (lessonTypingElement.value === lessonChallenge) finishLesson();
+        }
       });
+      wordCountElement.addEventListener("change", () => {
+        if (timer) return;
+        preparePreview();
+      });
+      timeLimitElement.addEventListener("change", () => { if (!timer) preparePreview(); });
       restartButton.addEventListener("click", startRace);
+      resultRestartButton.addEventListener("click", startRace);
+      openLessonsButton.addEventListener("click", () => {
+        if (timer) return;
+        resultOverlay.hidden = true;
+        racePanel.hidden = true;
+        lessonsPanel.hidden = false;
+        selectLesson(selectedLesson);
+      });
+      backToRaceButton.addEventListener("click", () => {
+        clearInterval(lessonTimer);
+        lessonTimer = null;
+        lessonsPanel.hidden = true;
+        racePanel.hidden = false;
+      });
+      startLessonButton.addEventListener("click", startLesson);
+      continueLessonButton.addEventListener("click", continueLesson);
       document.querySelector("#type-p").addEventListener("click",()=>{if(!typingElement.disabled&&!paused){typingElement.value+="p";typingElement.dispatchEvent(new Event("input"));typingElement.focus();}});
       window.addEventListener("game-resume",event=>{if(timer)startedAt+=event.detail.elapsed;});
-      renderPassage();
-      updateCar();
+      preparePreview();
+      selectLesson(0);
       renderHighScore();
-          initPauseSystem();
+          window.addEventListener("DOMContentLoaded", initPauseSystem);
     </script>
 
     <button id="pause-toggle" class="pause-toggle" type="button" aria-pressed="false">Pause (P)</button>

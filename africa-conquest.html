@@ -80,6 +80,11 @@
       <div class="footer-actions">
         <button id="restart" type="button">New game</button>
         <button id="mode-toggle" type="button">Play vs bot</button>
+        <select id="bot-difficulty" aria-label="Bot difficulty">
+          <option value="easy">Easy bot</option>
+          <option value="medium" selected>Medium bot</option>
+          <option value="hard">Hard bot</option>
+        </select>
       </div>
     </main>
     <script>
@@ -127,6 +132,7 @@
       const endPhaseButton = document.querySelector("#end-phase");
       const fortifyButton = document.querySelector("#fortify");
       const modeToggleButton = document.querySelector("#mode-toggle");
+      const botDifficulty = document.querySelector("#bot-difficulty");
       const phaseElement = document.querySelector("#phase");
       const redCountElement = document.querySelector("#red-count");
       const reinforcementsElement = document.querySelector("#reinforcements");
@@ -364,8 +370,11 @@
         for (let army = 0; army < reinforcements; army += 1) botTerritories[Math.floor(Math.random() * botTerritories.length)].armies += 1;
         reinforcements = 0;
         const options = botTerritories.flatMap((source) => territories.filter((target) => target.owner === 0 && areNeighbors(source, target) && source.armies > 1).map((target) => ({ source, target })));
-        if (options.length) {
-          const { source, target } = options[Math.floor(Math.random() * options.length)];
+        if (options.length && botDifficulty.value !== "easy") {
+          const choicePool = botDifficulty.value === "hard"
+            ? options.sort((a, b) => b.source.armies - a.source.armies)
+            : options;
+          const { source, target } = choicePool[0];
           setStatus(`Bot attacks: ${attack(source, target, 3)}`);
           if (checkWinner()) return;
         } else setStatus("Bot deployed its armies and had no attack.");
@@ -394,7 +403,7 @@
       restartButton.addEventListener("click", newGame);
       window.addEventListener("game-resume",()=>{if(botEnabled&&currentPlayer===1)window.setTimeout(isSetupPhase()?runBotSetupTurn:runBotTurn,0);});
       newGame();
-          initPauseSystem();
+          window.addEventListener("DOMContentLoaded", initPauseSystem);
     </script>
 
     <button id="pause-toggle" class="pause-toggle" type="button" aria-pressed="false">Pause (P)</button>
